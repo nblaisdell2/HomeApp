@@ -12,7 +12,7 @@ import { testDatabaseUrl } from './helpers.js'
 const COSTCO_ID = '75f0a4c6-1f22-bad4-e2d2-a99e048314f3'
 
 /** Migrations added after stores-and-item-details (todos). Bump when adding one. */
-const MIGRATIONS_AFTER_STORES = 2
+const MIGRATIONS_AFTER_STORES = 3
 
 let client: pg.Client
 

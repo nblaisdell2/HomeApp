@@ -72,6 +72,11 @@ describe('GET /v1/events', () => {
     ['todo', 'todos', { title: 'Read', type: 'want', enforcement: 'none', steps: [] }],
     ['todo_occurrence', 'todo-occurrences', { todoId: randomUUID(), status: 'skipped', checkedStepIds: [] }],
     ['time_budget', 'time-budgets', { scope: 'weekday', key: '1', minutes: 300 }],
+    [
+      'enforcement_override',
+      'enforcement-overrides',
+      { todoId: randomUUID(), occurrenceId: randomUUID(), kind: 'alarm', reason: 'Sick day', overriddenAt: new Date().toISOString() },
+    ],
   ])('publishes a %s change', async (entity, path, body) => {
     const res = await fetch(`${baseUrl}/v1/events`, { headers })
     const id = randomUUID()

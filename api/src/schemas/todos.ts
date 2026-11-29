@@ -187,6 +187,45 @@ export const TimeBudgetChanges = Type.Object(
   { $id: 'TimeBudgetChanges' },
 )
 
+export const OverrideKind = NamedEnum('OverrideKind', ['alarm', 'blocking'], 'What an emergency override got past')
+
+const overrideFields = {
+  todoId: Type.String({ format: 'uuid' }),
+  occurrenceId: Type.String({ format: 'uuid', description: 'The occurrence whose alarm or block it released' }),
+  kind: ref(OverrideKind),
+  reason: Type.String({ minLength: 1, maxLength: 500, description: 'Why, typed at the time' }),
+  overriddenAt: Type.String({ format: 'date-time', description: 'When it happened, on the device' }),
+}
+
+export const EnforcementOverride = Type.Object(
+  {
+    id: Type.String({ format: 'uuid', description: 'Client-generated UUID' }),
+    ...overrideFields,
+    deviceName: Type.Optional(Type.String({ description: 'The device it happened on (from the key that first wrote it)' })),
+    modifiedAt: modifiedAt('When the override was last changed on a device; used for last-write-wins'),
+    deleted: Type.Boolean(),
+    version: version(),
+  },
+  { $id: 'EnforcementOverride' },
+)
+export type EnforcementOverride = Static<typeof EnforcementOverride>
+
+export const EnforcementOverrideUpsert = Type.Object(
+  { ...overrideFields, modifiedAt: modifiedAt(), deleted: Type.Optional(Type.Boolean({ default: false })) },
+  { $id: 'EnforcementOverrideUpsert' },
+)
+export type EnforcementOverrideUpsert = Static<typeof EnforcementOverrideUpsert>
+
+export const EnforcementOverrideUpsertResult = Type.Object(
+  { applied: applied(), override: ref(EnforcementOverride) },
+  { $id: 'EnforcementOverrideUpsertResult' },
+)
+
+export const EnforcementOverrideChanges = Type.Object(
+  { overrides: Type.Array(ref(EnforcementOverride)), cursor: cursor(), hasMore: hasMore() },
+  { $id: 'EnforcementOverrideChanges' },
+)
+
 /** Every schema in this file, in an order where each one's $refs are registered before it. */
 export const todoSchemas = [
   TodoType,
@@ -208,4 +247,9 @@ export const todoSchemas = [
   TimeBudgetUpsert,
   TimeBudgetUpsertResult,
   TimeBudgetChanges,
+  OverrideKind,
+  EnforcementOverride,
+  EnforcementOverrideUpsert,
+  EnforcementOverrideUpsertResult,
+  EnforcementOverrideChanges,
 ]

@@ -26,6 +26,9 @@ enum class Frequency { DAILY, WEEKLY, MONTHLY }
 
 enum class OccurrenceStatus { OPEN, DONE, SKIPPED }
 
+/** What an emergency override got past (HOME-75). */
+enum class OverrideKind { ALARM, BLOCKING }
+
 /** What a [com.nblaisdell.home.data.local.TimeBudgetEntity] row means; see its `key`. */
 enum class BudgetScope { WEEKDAY, DATE, TYPE }
 

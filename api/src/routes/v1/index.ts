@@ -6,6 +6,7 @@ import events from './events/index.js'
 import todos from './todos/index.js'
 import todoOccurrences from './todo-occurrences/index.js'
 import timeBudgets from './time-budgets/index.js'
+import enforcementOverrides from './enforcement-overrides/index.js'
 
 /**
  * Everything under /v1 requires a device API key. The hook is added inside this
@@ -20,6 +21,7 @@ const v1: FastifyPluginAsync = async (app) => {
   await app.register(todos, { prefix: '/todos' })
   await app.register(todoOccurrences, { prefix: '/todo-occurrences' })
   await app.register(timeBudgets, { prefix: '/time-budgets' })
+  await app.register(enforcementOverrides, { prefix: '/enforcement-overrides' })
   await app.register(events, { prefix: '/events' })
 }
 

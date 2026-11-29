@@ -6,11 +6,13 @@ import com.nblaisdell.home.data.local.HomeDatabase
 import com.nblaisdell.home.data.local.MIGRATION_1_2
 import com.nblaisdell.home.data.local.MIGRATION_2_3
 import com.nblaisdell.home.data.local.MIGRATION_3_4
+import com.nblaisdell.home.data.local.MIGRATION_4_5
 import com.nblaisdell.home.data.local.RoomTransactionRunner
 import com.nblaisdell.home.data.local.ShoppingItemDao
 import com.nblaisdell.home.data.local.StoreDao
 import com.nblaisdell.home.data.local.SyncStateDao
 import com.nblaisdell.home.data.local.TimeBudgetDao
+import com.nblaisdell.home.data.local.EnforcementOverrideDao
 import com.nblaisdell.home.data.local.TodoDao
 import com.nblaisdell.home.data.local.TodoOccurrenceDao
 import com.nblaisdell.home.data.local.TransactionRunner
@@ -30,7 +32,7 @@ object DatabaseModule {
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): HomeDatabase =
         Room.databaseBuilder(context, HomeDatabase::class.java, HomeDatabase.NAME)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
             .build()
 
     @Provides
@@ -50,6 +52,9 @@ object DatabaseModule {
 
     @Provides
     fun provideTimeBudgetDao(db: HomeDatabase): TimeBudgetDao = db.timeBudgetDao()
+
+    @Provides
+    fun provideEnforcementOverrideDao(db: HomeDatabase): EnforcementOverrideDao = db.enforcementOverrideDao()
 }
 
 @Module

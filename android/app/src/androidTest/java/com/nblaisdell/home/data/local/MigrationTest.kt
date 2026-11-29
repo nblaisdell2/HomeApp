@@ -119,6 +119,33 @@ class MigrationTest {
         db.close()
     }
 
+    @Test
+    fun migrate4To5_addsOverrideLogAndKeepsTodos() {
+        helper.createDatabase(DB, 4).use { db ->
+            db.execSQL(
+                """INSERT INTO todos (id, title, type, enforcement, rec_carry_over, steps, modified_at, deleted, pending_sync)
+                   VALUES ('t', 'Wake up', 'NEED', 'ALARM', 0, '[]', 1, 0, 0)""",
+            )
+        }
+
+        val db = helper.runMigrationsAndValidate(DB, 5, true, MIGRATION_4_5)
+
+        db.query("SELECT title FROM todos WHERE id = 't'").use { c ->
+            c.moveToFirst()
+            assertEquals("Wake up", c.getString(0))
+        }
+        db.execSQL(
+            """INSERT INTO enforcement_overrides (id, todo_id, occurrence_id, kind, reason, overridden_at, modified_at, deleted, pending_sync)
+               VALUES ('o', 't', 'occ', 'ALARM', 'Sick day', 1, 1, 0, 1)""",
+        )
+        db.query("SELECT reason, device_name FROM enforcement_overrides").use { c ->
+            c.moveToFirst()
+            assertEquals("Sick day", c.getString(0))
+            assertTrue(c.isNull(1))
+        }
+        db.close()
+    }
+
     private companion object {
         const val DB = "migration-test.db"
     }

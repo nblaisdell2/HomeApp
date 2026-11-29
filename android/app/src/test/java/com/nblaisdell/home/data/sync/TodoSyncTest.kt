@@ -1,5 +1,12 @@
 package com.nblaisdell.home.data.sync
 
+import com.nblaisdell.home.data.local.EnforcementOverrideDao
+import com.nblaisdell.home.data.local.EnforcementOverrideEntity
+import com.nblaisdell.home.data.remote.generated.model.EnforcementOverride
+import com.nblaisdell.home.data.remote.generated.model.EnforcementOverrideChanges
+import com.nblaisdell.home.data.remote.generated.model.EnforcementOverrideUpsert
+import com.nblaisdell.home.data.remote.generated.model.EnforcementOverrideUpsertResult
+import com.nblaisdell.home.data.todo.OverrideKind
 import com.nblaisdell.home.data.local.SyncStateDao
 import com.nblaisdell.home.data.local.SyncStateEntity
 import com.nblaisdell.home.data.local.TimeBudgetDao
@@ -152,6 +159,25 @@ class TodoSyncTest {
     }
 
     @Test
+    fun `an override logged on one device reaches the other with where it happened (HOME-75)`() = runTest {
+        val id = UUID.randomUUID().toString()
+        phone.overrides.upsert(
+            EnforcementOverrideEntity(
+                id = id, todoId = todoId, occurrenceId = TodoIds.occurrence(todoId, LocalDate.of(2026, 11, 30)),
+                kind = OverrideKind.BLOCKING, reason = "Fever", overriddenAt = 5_000, modifiedAt = 5_000, pendingSync = true,
+            ),
+        )
+        phone.sync()
+        tablet.sync()
+        val copy = tablet.overrides.getById(id)!!
+        assertEquals(OverrideKind.BLOCKING, copy.kind)
+        assertEquals("Fever", copy.reason)
+        assertEquals(5_000L, copy.overriddenAt)
+        assertEquals("phone", copy.deviceName)
+        assertFalse(phone.overrides.getById(id)!!.pendingSync)
+    }
+
+    @Test
     fun `time budgets converge on their derived id and removing one tombstones it`() = runTest {
         val id = TodoIds.timeBudget(BudgetScope.WEEKDAY, "1")
         phone.budgets.upsert(TimeBudgetEntity(id, BudgetScope.WEEKDAY, "1", 300, modifiedAt = 1_000, pendingSync = true))
@@ -187,11 +213,13 @@ class TodoSyncTest {
         val todos = FakeTodoDao()
         val occurrences = FakeOccurrenceDao()
         val budgets = FakeBudgetDao()
+        val overrides = FakeOverrideDao()
         private val state = FakeSyncStateDao()
         private val syncs = listOf(
             TodoSync(api, todos, state, NoTransaction),
             TodoOccurrenceSync(api, occurrences, state, NoTransaction),
             TimeBudgetSync(api, budgets, state, NoTransaction),
+            EnforcementOverrideSync(api, overrides, state, NoTransaction),
         )
 
         suspend fun sync() {
@@ -209,6 +237,7 @@ class TodoSyncTest {
         val todos = linkedMapOf<String, Todo>()
         val occurrences = linkedMapOf<String, TodoOccurrence>()
         val budgets = linkedMapOf<String, TimeBudget>()
+        val overrides = linkedMapOf<String, EnforcementOverride>()
 
         private fun <T> write(rows: MutableMap<String, T>, id: String, modifiedAt: String, current: (T) -> String, build: (Long) -> T): Pair<Boolean, T> {
             val existing = rows[id]
@@ -246,6 +275,27 @@ class TodoSyncTest {
             val rows = occurrences.values.filter { it.version > since }.sortedBy { it.version }
             return Response.success(TodoOccurrenceChanges(rows, rows.lastOrNull()?.version ?: since, false))
         }
+
+        override suspend fun upsertEnforcementOverride(
+            id: UUID,
+            enforcementOverrideUpsert: EnforcementOverrideUpsert,
+        ): Response<EnforcementOverrideUpsertResult> {
+            val u = enforcementOverrideUpsert
+            val existing = overrides[id.toString()]
+            val (applied, row) = write(overrides, id.toString(), u.modifiedAt, { it.modifiedAt }) { v ->
+                EnforcementOverride(id, u.todoId, u.occurrenceId, u.kind, u.reason, u.overriddenAt, u.modifiedAt,
+                    u.deleted ?: false, v, deviceName = existing?.deviceName ?: deviceName)
+            }
+            return Response.success(EnforcementOverrideUpsertResult(applied, row))
+        }
+
+        override suspend fun listEnforcementOverrideChanges(since: Long, limit: Int): Response<EnforcementOverrideChanges> {
+            val rows = overrides.values.filter { it.version > since }.sortedBy { it.version }
+            return Response.success(EnforcementOverrideChanges(rows, rows.lastOrNull()?.version ?: since, false))
+        }
+
+        /** The device name the real API stamps from the key that first writes an override. */
+        var deviceName: String = "phone"
 
         override suspend fun upsertTimeBudget(id: UUID, timeBudgetUpsert: TimeBudgetUpsert): Response<TimeBudgetUpsertResult> {
             val u = timeBudgetUpsert
@@ -299,6 +349,21 @@ class TodoSyncTest {
         override suspend fun getPending() = rows.value.values.filter { it.pendingSync }
         override suspend fun upsert(budget: TimeBudgetEntity) {
             rows.value = rows.value + (budget.id to budget)
+        }
+        override suspend fun markSynced(id: String, uploadedModifiedAt: Long, serverVersion: Long) {
+            val row = rows.value[id] ?: return
+            if (row.modifiedAt == uploadedModifiedAt) upsert(row.copy(pendingSync = false, serverVersion = serverVersion))
+        }
+    }
+
+    private class FakeOverrideDao : EnforcementOverrideDao {
+        private val rows = MutableStateFlow<Map<String, EnforcementOverrideEntity>>(emptyMap())
+        override fun observeRecent(limit: Int): Flow<List<EnforcementOverrideEntity>> =
+            rows.map { r -> r.values.filter { !it.deleted }.sortedByDescending { it.overriddenAt }.take(limit) }
+        override suspend fun getById(id: String) = rows.value[id]
+        override suspend fun getPending() = rows.value.values.filter { it.pendingSync }
+        override suspend fun upsert(override: EnforcementOverrideEntity) {
+            rows.value = rows.value + (override.id to override)
         }
         override suspend fun markSynced(id: String, uploadedModifiedAt: Long, serverVersion: Long) {
             val row = rows.value[id] ?: return
