@@ -41,6 +41,22 @@ data class TodoDraft(
     val steps: List<TodoStep> = emptyList(),
 )
 
+/** The sheet's starting values when editing [this] to-do (HOME-21). */
+fun TodoEntity.toDraft() = TodoDraft(
+    title = title,
+    type = type,
+    notes = notes,
+    dueDate = dueDate,
+    dueTime = dueTime,
+    estimateMinutes = estimateMinutes,
+    enforcement = enforcement,
+    enforceStart = enforceStart,
+    enforceEnd = enforceEnd,
+    recurrence = recurrence,
+    weeklyTargetMinutes = weeklyTargetMinutes,
+    steps = steps,
+)
+
 /**
  * Offline-first to-dos (HOME-3), on the same pattern as [ShoppingRepository]: screens read Room,
  * writes go to Room at once marked pending, and a background sync uploads them. Nothing is

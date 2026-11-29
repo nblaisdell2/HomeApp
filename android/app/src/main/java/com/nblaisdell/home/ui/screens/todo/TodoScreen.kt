@@ -1,5 +1,6 @@
 package com.nblaisdell.home.ui.screens.todo
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,6 +17,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import com.nblaisdell.home.data.repository.TodoDraft
+import com.nblaisdell.home.data.repository.toDraft
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ListItem
@@ -45,6 +47,7 @@ fun TodoScreen(viewModel: TodoViewModel = hiltViewModel()) {
         state,
         TodoActions(
             onAdd = viewModel::add,
+            onUpdate = viewModel::update,
         ),
     )
 }
@@ -52,11 +55,14 @@ fun TodoScreen(viewModel: TodoViewModel = hiltViewModel()) {
 /** Everything the To-Do screen can ask the ViewModel to do. */
 data class TodoActions(
     val onAdd: (TodoDraft) -> Unit = {},
+    val onUpdate: (id: String, TodoDraft) -> Unit = { _, _ -> },
 )
 
 @Composable
 fun TodoContent(state: TodoUiState, actions: TodoActions) {
     var adding by rememberSaveable { mutableStateOf(false) }
+    var editingId by rememberSaveable { mutableStateOf<String?>(null) }
+    val todosById = state.sections.flatMap { it.items }.associate { it.todo.id to it.todo }
 
     HomeScreenScaffold(
         title = "To-Do",
@@ -78,20 +84,28 @@ fun TodoContent(state: TodoUiState, actions: TodoActions) {
                 actionLabel = "Add to-do",
                 onAction = { adding = true },
             )
-            else -> TodoList(state)
+            else -> TodoList(state, onOpen = { editingId = it.todo.id })
         }
     }
 
     if (adding) TodoSheet(onDismiss = { adding = false }, onSave = actions.onAdd)
+    val editing = editingId?.let(todosById::get)
+    if (editing != null) {
+        TodoSheet(
+            initial = editing.toDraft(),
+            onDismiss = { editingId = null },
+            onSave = { actions.onUpdate(editing.id, it) },
+        )
+    }
 }
 
 @Composable
-private fun TodoList(state: TodoUiState) {
+private fun TodoList(state: TodoUiState, onOpen: (TodoInstance) -> Unit) {
     LazyColumn(Modifier.fillMaxSize()) {
         state.sections.forEach { section ->
             stickyHeader(key = "header-${section.key}") { SectionHeader(section) }
             items(section.items, key = { "${section.key}-${it.id}" }) { instance ->
-                TodoRow(instance, state, Modifier.animateItem())
+                TodoRow(instance, state, onClick = { onOpen(instance) }, Modifier.animateItem())
                 HorizontalDivider()
             }
         }
@@ -100,10 +114,10 @@ private fun TodoList(state: TodoUiState) {
 }
 
 @Composable
-private fun TodoRow(instance: TodoInstance, state: TodoUiState, modifier: Modifier = Modifier) {
+private fun TodoRow(instance: TodoInstance, state: TodoUiState, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val overdue = instance.isOverdue(state.today)
     ListItem(
-        modifier = modifier,
+        modifier = modifier.clickable(onClickLabel = "Edit ${instance.todo.title}", onClick = onClick),
         headlineContent = { Text(instance.todo.title) },
         supportingContent = rowDetails(instance, state.today)?.let { details ->
             {

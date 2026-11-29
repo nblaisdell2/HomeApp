@@ -49,4 +49,9 @@ class TodoViewModel @Inject constructor(
         if (draft.title.isBlank()) return
         viewModelScope.launch { repository.add(draft) }
     }
+
+    fun update(id: String, draft: TodoDraft) {
+        if (draft.title.isBlank()) return
+        viewModelScope.launch { repository.update(id, draft) }
+    }
 }
