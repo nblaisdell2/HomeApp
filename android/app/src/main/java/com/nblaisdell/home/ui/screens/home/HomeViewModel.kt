@@ -54,7 +54,6 @@ internal fun todoSummary(leftToday: Int, freeMinutes: Int?): String {
 fun dashboardTiles(shoppingCount: Int, todoSummary: String = "Today's to-dos and the weekly plan") = listOf(
     DashboardTile(TopLevelDestination.Todo, todoSummary),
     DashboardTile(TopLevelDestination.Calendar, "Upcoming dated to-dos"),
-    DashboardTile(TopLevelDestination.Weather, "Today's forecast"),
     DashboardTile(
         TopLevelDestination.Shopping,
         when (shoppingCount) {

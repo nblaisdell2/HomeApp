@@ -74,9 +74,6 @@ fun HomeNavHost(
             composable<CalendarRoute> {
                 PlaceholderScreen(TopLevelDestination.Calendar, "This month and next, built from dated to-dos.")
             }
-            composable<WeatherRoute> {
-                PlaceholderScreen(TopLevelDestination.Weather, "Hourly and weekly forecast, with a snow indicator.")
-            }
             composable<ShoppingRoute> { ShoppingScreen(onOpenStores = { navController.navigate(StoresRoute) }) }
             composable<StoresRoute> { StoresScreen(onBack = { navController.popBackStack() }) }
             composable<EvercentRoute> {

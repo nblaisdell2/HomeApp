@@ -8,7 +8,6 @@ import kotlinx.serialization.Serializable
 @Serializable data object HomeRoute
 @Serializable data object TodoRoute
 @Serializable data object CalendarRoute
-@Serializable data object WeatherRoute
 @Serializable data object ShoppingRoute
 @Serializable data object EvercentRoute
 
