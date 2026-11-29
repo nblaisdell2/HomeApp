@@ -1,0 +1,147 @@
+package com.nblaisdell.home.data.sync
+
+import com.nblaisdell.home.data.local.Converters
+import com.nblaisdell.home.data.local.TimeBudgetEntity
+import com.nblaisdell.home.data.local.TodoEntity
+import com.nblaisdell.home.data.local.TodoOccurrenceEntity
+import com.nblaisdell.home.data.remote.generated.model.EnforcementLevel
+import com.nblaisdell.home.data.remote.generated.model.RecurrenceFrequency
+import com.nblaisdell.home.data.remote.generated.model.TimeBudget
+import com.nblaisdell.home.data.remote.generated.model.TimeBudgetScope
+import com.nblaisdell.home.data.remote.generated.model.TimeBudgetUpsert
+import com.nblaisdell.home.data.remote.generated.model.Todo
+import com.nblaisdell.home.data.remote.generated.model.TodoOccurrence
+import com.nblaisdell.home.data.remote.generated.model.TodoOccurrenceUpsert
+import com.nblaisdell.home.data.remote.generated.model.TodoRecurrence
+import com.nblaisdell.home.data.remote.generated.model.TodoUpsert
+import com.nblaisdell.home.data.todo.BudgetScope
+import com.nblaisdell.home.data.todo.Enforcement
+import com.nblaisdell.home.data.todo.Frequency
+import com.nblaisdell.home.data.todo.OccurrenceStatus
+import com.nblaisdell.home.data.todo.TodoStep
+import com.nblaisdell.home.data.todo.TodoType
+import java.time.LocalDate
+import java.time.LocalTime
+import java.util.UUID
+import com.nblaisdell.home.data.remote.generated.model.OccurrenceStatus as RemoteOccurrenceStatus
+import com.nblaisdell.home.data.remote.generated.model.TodoStep as RemoteTodoStep
+import com.nblaisdell.home.data.remote.generated.model.TodoType as RemoteTodoType
+
+/*
+ * Mapping between the to-do tables and the API models, and the same last-write-wins merge as
+ * shopping (see SyncMerge.kt). The generated enums use the API's lowercase names; the app's
+ * enums are the same words in uppercase.
+ */
+
+internal fun mergeServerTodo(local: TodoEntity?, server: Todo): TodoEntity? =
+    if (local != null && keepLocal(local.pendingSync, local.modifiedAt, server.modifiedAt)) null
+    else server.toEntity()
+
+internal fun mergeServerOccurrence(local: TodoOccurrenceEntity?, server: TodoOccurrence): TodoOccurrenceEntity? =
+    if (local != null && keepLocal(local.pendingSync, local.modifiedAt, server.modifiedAt)) null
+    else server.toEntity()
+
+internal fun mergeServerBudget(local: TimeBudgetEntity?, server: TimeBudget): TimeBudgetEntity? =
+    if (local != null && keepLocal(local.pendingSync, local.modifiedAt, server.modifiedAt)) null
+    else server.toEntity()
+
+private fun LocalTime.hhmm() = format(Converters.HH_MM)
+
+internal fun TodoEntity.toUpsert() = TodoUpsert(
+    title = title,
+    type = RemoteTodoType.valueOf(type.name.lowercase()),
+    enforcement = EnforcementLevel.valueOf(enforcement.name.lowercase()),
+    steps = steps.map { RemoteTodoStep(UUID.fromString(it.id), it.title) },
+    modifiedAt = formatInstant(modifiedAt),
+    notes = notes,
+    dueDate = dueDate?.toString(),
+    dueTime = dueTime?.hhmm(),
+    estimateMinutes = estimateMinutes,
+    enforceStart = enforceStart?.hhmm(),
+    enforceEnd = enforceEnd?.hhmm(),
+    recurrence = recurrence?.let {
+        TodoRecurrence(
+            freq = RecurrenceFrequency.valueOf(it.freq.name.lowercase()),
+            interval = it.interval,
+            startsOn = it.startsOn.toString(),
+            carryOver = it.carryOver,
+            weekdays = recWeekdays,
+            monthDay = recMonthDay,
+            endsOn = it.endsOn?.toString(),
+        )
+    },
+    weeklyTargetMinutes = weeklyTargetMinutes,
+    deleted = deleted,
+)
+
+internal fun Todo.toEntity() = TodoEntity(
+    id = id.toString(),
+    title = title,
+    type = TodoType.valueOf(type.name.uppercase()),
+    notes = notes,
+    dueDate = dueDate?.let(LocalDate::parse),
+    dueTime = dueTime?.let(LocalTime::parse),
+    estimateMinutes = estimateMinutes,
+    enforcement = Enforcement.valueOf(enforcement.name.uppercase()),
+    enforceStart = enforceStart?.let(LocalTime::parse),
+    enforceEnd = enforceEnd?.let(LocalTime::parse),
+    recFreq = recurrence?.freq?.let { Frequency.valueOf(it.name.uppercase()) },
+    recInterval = recurrence?.interval,
+    recWeekdays = recurrence?.weekdays,
+    recMonthDay = recurrence?.monthDay,
+    recStartsOn = recurrence?.startsOn?.let(LocalDate::parse),
+    recEndsOn = recurrence?.endsOn?.let(LocalDate::parse),
+    recCarryOver = recurrence?.carryOver ?: false,
+    weeklyTargetMinutes = weeklyTargetMinutes,
+    steps = steps.map { TodoStep(it.id.toString(), it.title) },
+    modifiedAt = parseInstant(modifiedAt),
+    deleted = deleted,
+    serverVersion = version,
+    pendingSync = false,
+)
+
+internal fun TodoOccurrenceEntity.toUpsert() = TodoOccurrenceUpsert(
+    todoId = UUID.fromString(todoId),
+    status = RemoteOccurrenceStatus.valueOf(status.name.lowercase()),
+    checkedStepIds = checkedStepIds.map(UUID::fromString),
+    modifiedAt = formatInstant(modifiedAt),
+    occurrenceDate = occurrenceDate?.toString(),
+    completedAt = completedAt?.let(::formatInstant),
+    plannedDate = plannedDate?.toString(),
+    spentMinutes = spentMinutes,
+    deleted = deleted,
+)
+
+internal fun TodoOccurrence.toEntity() = TodoOccurrenceEntity(
+    id = id.toString(),
+    todoId = todoId.toString(),
+    occurrenceDate = occurrenceDate?.let(LocalDate::parse),
+    status = OccurrenceStatus.valueOf(status.name.uppercase()),
+    completedAt = completedAt?.let(::parseInstant),
+    plannedDate = plannedDate?.let(LocalDate::parse),
+    spentMinutes = spentMinutes,
+    checkedStepIds = checkedStepIds.map { it.toString() },
+    modifiedAt = parseInstant(modifiedAt),
+    deleted = deleted,
+    serverVersion = version,
+    pendingSync = false,
+)
+
+internal fun TimeBudgetEntity.toUpsert() = TimeBudgetUpsert(
+    scope = TimeBudgetScope.valueOf(scope.name.lowercase()),
+    key = key,
+    minutes = minutes,
+    modifiedAt = formatInstant(modifiedAt),
+    deleted = deleted,
+)
+
+internal fun TimeBudget.toEntity() = TimeBudgetEntity(
+    id = id.toString(),
+    scope = BudgetScope.valueOf(scope.name.uppercase()),
+    key = key,
+    minutes = minutes,
+    modifiedAt = parseInstant(modifiedAt),
+    deleted = deleted,
+    serverVersion = version,
+    pendingSync = false,
+)

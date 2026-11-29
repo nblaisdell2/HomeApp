@@ -4,10 +4,14 @@ import android.content.Context
 import androidx.room.Room
 import com.nblaisdell.home.data.local.HomeDatabase
 import com.nblaisdell.home.data.local.MIGRATION_1_2
+import com.nblaisdell.home.data.local.MIGRATION_2_3
 import com.nblaisdell.home.data.local.RoomTransactionRunner
 import com.nblaisdell.home.data.local.ShoppingItemDao
 import com.nblaisdell.home.data.local.StoreDao
 import com.nblaisdell.home.data.local.SyncStateDao
+import com.nblaisdell.home.data.local.TimeBudgetDao
+import com.nblaisdell.home.data.local.TodoDao
+import com.nblaisdell.home.data.local.TodoOccurrenceDao
 import com.nblaisdell.home.data.local.TransactionRunner
 import dagger.Binds
 import dagger.Module
@@ -25,7 +29,7 @@ object DatabaseModule {
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): HomeDatabase =
         Room.databaseBuilder(context, HomeDatabase::class.java, HomeDatabase.NAME)
-            .addMigrations(MIGRATION_1_2)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
             .build()
 
     @Provides
@@ -36,6 +40,15 @@ object DatabaseModule {
 
     @Provides
     fun provideStoreDao(db: HomeDatabase): StoreDao = db.storeDao()
+
+    @Provides
+    fun provideTodoDao(db: HomeDatabase): TodoDao = db.todoDao()
+
+    @Provides
+    fun provideTodoOccurrenceDao(db: HomeDatabase): TodoOccurrenceDao = db.todoOccurrenceDao()
+
+    @Provides
+    fun provideTimeBudgetDao(db: HomeDatabase): TimeBudgetDao = db.timeBudgetDao()
 }
 
 @Module

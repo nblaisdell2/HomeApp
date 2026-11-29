@@ -11,6 +11,9 @@ import { testDatabaseUrl } from './helpers.js'
  */
 const COSTCO_ID = '75f0a4c6-1f22-bad4-e2d2-a99e048314f3'
 
+/** Migrations added after stores-and-item-details (todos). Bump when adding one. */
+const MIGRATIONS_AFTER_STORES = 1
+
 let client: pg.Client
 
 beforeAll(async () => {
@@ -34,7 +37,8 @@ describe('stores-and-item-details migration', () => {
 
   it('moves free-text stores into the stores table, merging case variants (newest spelling wins)', async () => {
     await client.query('TRUNCATE shopping_items, stores')
-    await runMigrations(testDatabaseUrl(), 'down', () => {})
+    // Roll back past every later migration too, down to before stores-and-item-details.
+    await runMigrations(testDatabaseUrl(), 'down', () => {}, MIGRATIONS_AFTER_STORES + 1)
 
     const costcoA = randomUUID()
     const costcoB = randomUUID()

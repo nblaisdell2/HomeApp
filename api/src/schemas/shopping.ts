@@ -1,27 +1,5 @@
 import { Type, type Static } from 'typebox'
-import { ref } from './common.js'
-
-const modifiedAt = (description?: string) =>
-  Type.String({ format: 'date-time', ...(description ? { description } : {}) })
-
-const version = () =>
-  Type.Integer({
-    format: 'int64',
-    description: 'Server change sequence number; increases on every accepted write',
-  })
-
-const cursor = () =>
-  Type.Integer({
-    format: 'int64',
-    description: 'Pass as `since` on the next call to get only newer changes',
-  })
-
-const hasMore = () => Type.Boolean({ description: 'True when more changes are available past cursor' })
-
-const applied = () =>
-  Type.Boolean({
-    description: 'False when the server already had a newer edit; the payload is then the winning version',
-  })
+import { applied, cursor, hasMore, modifiedAt, ref, version } from './common.js'
 
 /** Writable item fields, shared by the item and its upsert body. Every write is a full replacement. */
 const itemFields = {

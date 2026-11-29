@@ -61,6 +61,34 @@ class MigrationTest {
         db.close()
     }
 
+    @Test
+    fun migrate2To3_addsTodoTablesAndKeepsShoppingData() {
+        helper.createDatabase(DB, 2).use { db ->
+            db.execSQL(
+                """INSERT INTO shopping_items (id, name, modified_at, deleted, pending_sync)
+                   VALUES ('a', 'Milk', 100, 0, 1)""",
+            )
+        }
+
+        // Validates that the new tables match what Room expects for v3.
+        val db = helper.runMigrationsAndValidate(DB, 3, true, MIGRATION_2_3)
+
+        db.query("SELECT name, pending_sync FROM shopping_items WHERE id = 'a'").use { c ->
+            c.moveToFirst()
+            assertEquals("Milk", c.getString(0))
+            assertEquals(1, c.getInt(1))
+        }
+        db.execSQL(
+            """INSERT INTO todos (id, title, type, enforcement, rec_carry_over, steps, modified_at, deleted, pending_sync)
+               VALUES ('t', 'Laundry', 'NEED', 'NONE', 0, '[]', 1, 0, 1)""",
+        )
+        db.query("SELECT COUNT(*) FROM todos").use { c ->
+            c.moveToFirst()
+            assertEquals(1, c.getInt(0))
+        }
+        db.close()
+    }
+
     private companion object {
         const val DB = "migration-test.db"
     }

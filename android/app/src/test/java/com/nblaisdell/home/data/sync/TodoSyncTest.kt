@@ -1,0 +1,285 @@
+package com.nblaisdell.home.data.sync
+
+import com.nblaisdell.home.data.local.SyncStateDao
+import com.nblaisdell.home.data.local.SyncStateEntity
+import com.nblaisdell.home.data.local.TimeBudgetDao
+import com.nblaisdell.home.data.local.TimeBudgetEntity
+import com.nblaisdell.home.data.local.TodoDao
+import com.nblaisdell.home.data.local.TodoEntity
+import com.nblaisdell.home.data.local.TodoIds
+import com.nblaisdell.home.data.local.TodoOccurrenceDao
+import com.nblaisdell.home.data.local.TodoOccurrenceEntity
+import com.nblaisdell.home.data.local.TransactionRunner
+import com.nblaisdell.home.data.remote.generated.api.TodosApi
+import com.nblaisdell.home.data.remote.generated.infrastructure.Serializer
+import com.nblaisdell.home.data.remote.generated.model.TimeBudget
+import com.nblaisdell.home.data.remote.generated.model.TimeBudgetChanges
+import com.nblaisdell.home.data.remote.generated.model.TimeBudgetUpsert
+import com.nblaisdell.home.data.remote.generated.model.TimeBudgetUpsertResult
+import com.nblaisdell.home.data.remote.generated.model.Todo
+import com.nblaisdell.home.data.remote.generated.model.TodoChanges
+import com.nblaisdell.home.data.remote.generated.model.TodoOccurrence
+import com.nblaisdell.home.data.remote.generated.model.TodoOccurrenceChanges
+import com.nblaisdell.home.data.remote.generated.model.TodoOccurrenceUpsert
+import com.nblaisdell.home.data.remote.generated.model.TodoOccurrenceUpsertResult
+import com.nblaisdell.home.data.remote.generated.model.TodoUpsert
+import com.nblaisdell.home.data.remote.generated.model.TodoUpsertResult
+import com.nblaisdell.home.data.todo.BudgetScope
+import com.nblaisdell.home.data.todo.Enforcement
+import com.nblaisdell.home.data.todo.Frequency
+import com.nblaisdell.home.data.todo.OccurrenceStatus
+import com.nblaisdell.home.data.todo.Recurrence
+import com.nblaisdell.home.data.todo.TodoStep
+import com.nblaisdell.home.data.todo.TodoType
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import retrofit2.Response
+import java.time.LocalDate
+import java.time.LocalTime
+import java.util.UUID
+
+/**
+ * To-do sync between two simulated devices and one fake server that applies the API's
+ * last-write-wins rule. The CursorSync loop itself is covered by SyncEngineTest.
+ */
+class TodoSyncTest {
+    private val server = FakeTodosServer()
+    private val phone = Device(server)
+    private val tablet = Device(server)
+
+    private val todoId = UUID.randomUUID().toString()
+    private val stepA = UUID.randomUUID().toString()
+    private val stepB = UUID.randomUUID().toString()
+    private val routine = TodoEntity(
+        id = todoId,
+        title = "Morning Routine",
+        type = TodoType.NEED,
+        dueTime = LocalTime.of(6, 30),
+        estimateMinutes = 30,
+        enforcement = Enforcement.BLOCKING,
+        enforceStart = LocalTime.of(6, 0),
+        enforceEnd = LocalTime.of(9, 0),
+        steps = listOf(TodoStep(stepA, "Brush teeth"), TodoStep(stepB, "Make bed")),
+        weeklyTargetMinutes = 210,
+        modifiedAt = 1_000,
+        pendingSync = true,
+    ).withRecurrence(Recurrence(Frequency.WEEKLY, weekdays = Recurrence.WEEKDAYS, startsOn = LocalDate.of(2026, 11, 30)))
+
+    @Test
+    fun `a to-do round-trips every field through the server`() = runTest {
+        phone.todos.upsert(routine)
+        phone.sync()
+        tablet.sync()
+
+        val copy = tablet.todos.getById(todoId)!!
+        assertEquals(routine.copy(pendingSync = false, serverVersion = copy.serverVersion), copy)
+        assertEquals(routine.recurrence, copy.recurrence)
+        assertFalse(phone.todos.getById(todoId)!!.pendingSync)
+    }
+
+    @Test
+    fun `two devices completing the same occurrence end up as one row`() = runTest {
+        phone.todos.upsert(routine)
+        phone.sync()
+        tablet.sync()
+
+        val date = LocalDate.of(2026, 11, 30)
+        val id = TodoIds.occurrence(todoId, date)
+        fun done(at: Long) = TodoOccurrenceEntity(
+            id = id, todoId = todoId, occurrenceDate = date, status = OccurrenceStatus.DONE,
+            completedAt = at, spentMinutes = 30, checkedStepIds = listOf(stepA, stepB), modifiedAt = at, pendingSync = true,
+        )
+        phone.occurrences.upsert(done(5_000))
+        tablet.occurrences.upsert(done(6_000)) // offline, completed a bit later
+
+        phone.sync()
+        tablet.sync()
+        phone.sync()
+
+        assertEquals(1, server.occurrences.size)
+        assertEquals(6_000L, server.occurrences.getValue(id).let { parseInstant(it.modifiedAt) })
+        assertEquals(phone.occurrences.getById(id)!!.completedAt, tablet.occurrences.getById(id)!!.completedAt)
+        assertEquals(listOf(stepA, stepB), phone.occurrences.getById(id)!!.checkedStepIds)
+    }
+
+    @Test
+    fun `undo on one device after completion on the other reopens it everywhere`() = runTest {
+        val id = TodoIds.occurrence(todoId, null)
+        phone.occurrences.upsert(
+            TodoOccurrenceEntity(id, todoId, null, OccurrenceStatus.DONE, completedAt = 1_000, modifiedAt = 1_000, pendingSync = true),
+        )
+        phone.sync()
+        tablet.sync()
+        tablet.occurrences.upsert(tablet.occurrences.getById(id)!!.copy(status = OccurrenceStatus.OPEN, completedAt = null, modifiedAt = 2_000, pendingSync = true))
+        tablet.sync()
+        phone.sync()
+        assertEquals(OccurrenceStatus.OPEN, phone.occurrences.getById(id)!!.status)
+    }
+
+    @Test
+    fun `time budgets converge on their derived id and removing one tombstones it`() = runTest {
+        val id = TodoIds.timeBudget(BudgetScope.WEEKDAY, "1")
+        phone.budgets.upsert(TimeBudgetEntity(id, BudgetScope.WEEKDAY, "1", 300, modifiedAt = 1_000, pendingSync = true))
+        tablet.budgets.upsert(TimeBudgetEntity(id, BudgetScope.WEEKDAY, "1", 240, modifiedAt = 2_000, pendingSync = true))
+        phone.sync()
+        tablet.sync()
+        phone.sync()
+        assertEquals(240, phone.budgets.getById(id)!!.minutes)
+
+        phone.budgets.upsert(phone.budgets.getById(id)!!.copy(deleted = true, modifiedAt = 3_000, pendingSync = true))
+        phone.sync()
+        tablet.sync()
+        assertTrue(tablet.budgets.getById(id)!!.deleted)
+    }
+
+    @Test
+    fun `the generated models decode the API's JSON, enums included`() {
+        val json = Json(Serializer.kotlinxSerializationJson) { explicitNulls = false }
+        val todo = json.decodeFromString(
+            Todo.serializer(),
+            """{"id":"$todoId","title":"Read","type":"want","enforcement":"none","steps":[],
+               "recurrence":{"freq":"weekly","interval":2,"weekdays":5,"startsOn":"2026-11-30","carryOver":false},
+               "modifiedAt":"2026-11-28T12:00:00.000Z","deleted":false,"version":7}""",
+        )
+        assertEquals(TodoType.WANT, todo.toEntity().type)
+        assertEquals(Frequency.WEEKLY, todo.toEntity().recFreq)
+        val encoded = json.encodeToString(TodoUpsert.serializer(), todo.toEntity().toUpsert())
+        assertTrue(encoded, encoded.contains("\"type\":\"want\"") && encoded.contains("\"freq\":\"weekly\""))
+    }
+
+    /** One device: its own tables and sync classes, sharing the fake server. */
+    private class Device(api: TodosApi) {
+        val todos = FakeTodoDao()
+        val occurrences = FakeOccurrenceDao()
+        val budgets = FakeBudgetDao()
+        private val state = FakeSyncStateDao()
+        private val syncs = listOf(
+            TodoSync(api, todos, state, NoTransaction),
+            TodoOccurrenceSync(api, occurrences, state, NoTransaction),
+            TimeBudgetSync(api, budgets, state, NoTransaction),
+        )
+
+        suspend fun sync() {
+            SyncEngine(syncs).sync().also { check(it == SyncResult.Success) { "sync failed: $it" } }
+        }
+    }
+
+    private object NoTransaction : TransactionRunner {
+        override suspend fun <T> invoke(block: suspend () -> T): T = block()
+    }
+
+    /** Applies the API's rule: an upload wins only if strictly newer; each write bumps one shared version. */
+    private class FakeTodosServer : TodosApi {
+        private var version = 0L
+        val todos = linkedMapOf<String, Todo>()
+        val occurrences = linkedMapOf<String, TodoOccurrence>()
+        val budgets = linkedMapOf<String, TimeBudget>()
+
+        private fun <T> write(rows: MutableMap<String, T>, id: String, modifiedAt: String, current: (T) -> String, build: (Long) -> T): Pair<Boolean, T> {
+            val existing = rows[id]
+            if (existing != null && parseInstant(current(existing)) >= parseInstant(modifiedAt)) return false to existing
+            return true to build(++version).also { rows[id] = it }
+        }
+
+        override suspend fun upsertTodo(id: UUID, todoUpsert: TodoUpsert): Response<TodoUpsertResult> {
+            val u = todoUpsert
+            val (applied, row) = write(todos, id.toString(), u.modifiedAt, { it.modifiedAt }) { v ->
+                Todo(id, u.title, u.type, u.enforcement, u.steps, u.modifiedAt, u.deleted ?: false, v, u.notes, u.dueDate, u.dueTime,
+                    u.estimateMinutes, u.enforceStart, u.enforceEnd, u.recurrence, u.weeklyTargetMinutes)
+            }
+            return Response.success(TodoUpsertResult(applied, row))
+        }
+
+        override suspend fun listTodoChanges(since: Long, limit: Int): Response<TodoChanges> {
+            val rows = todos.values.filter { it.version > since }.sortedBy { it.version }
+            return Response.success(TodoChanges(rows, rows.lastOrNull()?.version ?: since, false))
+        }
+
+        override suspend fun upsertTodoOccurrence(id: UUID, todoOccurrenceUpsert: TodoOccurrenceUpsert): Response<TodoOccurrenceUpsertResult> {
+            val u = todoOccurrenceUpsert
+            val (applied, row) = write(occurrences, id.toString(), u.modifiedAt, { it.modifiedAt }) { v ->
+                TodoOccurrence(id, u.todoId, u.status, u.checkedStepIds, u.modifiedAt, u.deleted ?: false, v, u.occurrenceDate,
+                    u.completedAt, u.plannedDate, u.spentMinutes)
+            }
+            return Response.success(TodoOccurrenceUpsertResult(applied, row))
+        }
+
+        override suspend fun listTodoOccurrenceChanges(since: Long, limit: Int): Response<TodoOccurrenceChanges> {
+            val rows = occurrences.values.filter { it.version > since }.sortedBy { it.version }
+            return Response.success(TodoOccurrenceChanges(rows, rows.lastOrNull()?.version ?: since, false))
+        }
+
+        override suspend fun upsertTimeBudget(id: UUID, timeBudgetUpsert: TimeBudgetUpsert): Response<TimeBudgetUpsertResult> {
+            val u = timeBudgetUpsert
+            val (applied, row) = write(budgets, id.toString(), u.modifiedAt, { it.modifiedAt }) { v ->
+                TimeBudget(id, u.scope, u.key, u.minutes, u.modifiedAt, u.deleted ?: false, v)
+            }
+            return Response.success(TimeBudgetUpsertResult(applied, row))
+        }
+
+        override suspend fun listTimeBudgetChanges(since: Long, limit: Int): Response<TimeBudgetChanges> {
+            val rows = budgets.values.filter { it.version > since }.sortedBy { it.version }
+            return Response.success(TimeBudgetChanges(rows, rows.lastOrNull()?.version ?: since, false))
+        }
+    }
+
+    private class FakeTodoDao : TodoDao {
+        private val rows = MutableStateFlow<Map<String, TodoEntity>>(emptyMap())
+        override fun observeActive(): Flow<List<TodoEntity>> = rows.map { r -> r.values.filter { !it.deleted } }
+        override suspend fun getById(id: String) = rows.value[id]
+        override suspend fun getPending() = rows.value.values.filter { it.pendingSync }
+        override suspend fun upsert(todo: TodoEntity) {
+            rows.value = rows.value + (todo.id to todo)
+        }
+        override suspend fun markSynced(id: String, uploadedModifiedAt: Long, serverVersion: Long) {
+            val row = rows.value[id] ?: return
+            if (row.modifiedAt == uploadedModifiedAt) upsert(row.copy(pendingSync = false, serverVersion = serverVersion))
+        }
+    }
+
+    private class FakeOccurrenceDao : TodoOccurrenceDao {
+        private val rows = MutableStateFlow<Map<String, TodoOccurrenceEntity>>(emptyMap())
+        override fun observeSince(from: LocalDate): Flow<List<TodoOccurrenceEntity>> = rows.map { r -> r.values.filter { !it.deleted } }
+        override fun observeForTodo(todoId: String): Flow<List<TodoOccurrenceEntity>> = rows.map { r -> r.values.filter { it.todoId == todoId } }
+        override suspend fun getForTodo(todoId: String) = rows.value.values.filter { it.todoId == todoId && !it.deleted }
+        override suspend fun getById(id: String) = rows.value[id]
+        override suspend fun getPending() = rows.value.values.filter { it.pendingSync }
+        override suspend fun upsert(occurrence: TodoOccurrenceEntity) {
+            rows.value = rows.value + (occurrence.id to occurrence)
+        }
+        override suspend fun markSynced(id: String, uploadedModifiedAt: Long, serverVersion: Long) {
+            val row = rows.value[id] ?: return
+            if (row.modifiedAt == uploadedModifiedAt) upsert(row.copy(pendingSync = false, serverVersion = serverVersion))
+        }
+    }
+
+    private class FakeBudgetDao : TimeBudgetDao {
+        private val rows = MutableStateFlow<Map<String, TimeBudgetEntity>>(emptyMap())
+        override fun observeActive(): Flow<List<TimeBudgetEntity>> = rows.map { r -> r.values.filter { !it.deleted } }
+        override suspend fun getById(id: String) = rows.value[id]
+        override suspend fun getPending() = rows.value.values.filter { it.pendingSync }
+        override suspend fun upsert(budget: TimeBudgetEntity) {
+            rows.value = rows.value + (budget.id to budget)
+        }
+        override suspend fun markSynced(id: String, uploadedModifiedAt: Long, serverVersion: Long) {
+            val row = rows.value[id] ?: return
+            if (row.modifiedAt == uploadedModifiedAt) upsert(row.copy(pendingSync = false, serverVersion = serverVersion))
+        }
+    }
+
+    private class FakeSyncStateDao : SyncStateDao {
+        private val values = mutableMapOf<String, String>()
+        override suspend fun get(key: String) = values[key]
+        override suspend fun put(entity: SyncStateEntity) {
+            values[entity.key] = entity.value
+        }
+        override suspend fun clear() = values.clear()
+    }
+}

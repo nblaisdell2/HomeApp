@@ -1,0 +1,127 @@
+package com.nblaisdell.home.ui.screens.hours
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import com.nblaisdell.home.data.local.TimeBudgetEntity
+import com.nblaisdell.home.data.repository.TimeBudgetRepository
+import com.nblaisdell.home.data.todo.BudgetScope
+import com.nblaisdell.home.data.todo.TodoType
+import com.nblaisdell.home.data.todo.formatMinutes
+import com.nblaisdell.home.ui.components.HomeScreenScaffold
+import com.nblaisdell.home.ui.screens.todo.MinutesStepper
+import com.nblaisdell.home.ui.theme.HomeTheme
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import java.time.DayOfWeek
+import javax.inject.Inject
+
+@HiltViewModel
+class AvailableHoursViewModel @Inject constructor(private val repository: TimeBudgetRepository) : ViewModel() {
+    val budgets: StateFlow<List<TimeBudgetEntity>> =
+        repository.budgets.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun setWeekday(day: DayOfWeek, minutes: Int) {
+        viewModelScope.launch { repository.setWeekday(day, minutes) }
+    }
+
+    /** Weekly target for a type; 0 removes it. */
+    fun setTypeTarget(type: TodoType, minutes: Int) {
+        viewModelScope.launch { repository.setTypeTarget(type, minutes.takeIf { it > 0 }) }
+    }
+}
+
+/**
+ * Hours available on each weekday (HOME-78): the time the plan fills up, like income in
+ * Evercent. Synced, so the phone and the wall tablet plan against the same hours. Single days
+ * can be overridden from the plan's day view. Also the weekly target for each to-do type.
+ */
+@Composable
+fun AvailableHoursScreen(onBack: () -> Unit, viewModel: AvailableHoursViewModel = hiltViewModel()) {
+    val budgets by viewModel.budgets.collectAsStateWithLifecycle()
+    AvailableHoursContent(budgets, onBack, onSetWeekday = viewModel::setWeekday, onSetTypeTarget = viewModel::setTypeTarget)
+}
+
+@Composable
+internal fun AvailableHoursContent(
+    budgets: List<TimeBudgetEntity>,
+    onBack: () -> Unit,
+    onSetWeekday: (DayOfWeek, Int) -> Unit,
+    onSetTypeTarget: (TodoType, Int) -> Unit = { _, _ -> },
+) {
+    fun weekday(day: DayOfWeek) = budgets.firstOrNull { it.scope == BudgetScope.WEEKDAY && it.key == day.value.toString() }?.minutes
+    fun typeTarget(type: TodoType) = budgets.firstOrNull { it.scope == BudgetScope.TYPE && it.key == type.name.lowercase() }?.minutes
+    val total = DayOfWeek.entries.sumOf { weekday(it) ?: 0 }
+
+    HomeScreenScaffold(
+        title = "Available hours",
+        navigationIcon = {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
+        },
+    ) {
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(vertical = HomeTheme.spacing.small),
+            verticalArrangement = Arrangement.spacedBy(HomeTheme.spacing.extraSmall),
+        ) {
+            item {
+                ListItem(
+                    headlineContent = { Text("Free time each day") },
+                    supportingContent = {
+                        Text("Hours left for to-dos after work and sleep. ${formatMinutes(total)} a week in total.")
+                    },
+                )
+            }
+            items(DayOfWeek.entries) { day ->
+                ListItem(
+                    headlineContent = { Text(day.name.lowercase().replaceFirstChar(Char::uppercase), style = MaterialTheme.typography.titleMedium) },
+                    // Whole hours here; a single day can be fine-tuned in half hours from the plan.
+                    trailingContent = { MinutesStepper(weekday(day) ?: 0, onChange = { onSetWeekday(day, it) }, step = 60) },
+                )
+            }
+            item {
+                HorizontalDivider(Modifier.padding(vertical = HomeTheme.spacing.small))
+                ListItem(
+                    headlineContent = { Text("Weekly targets") },
+                    supportingContent = {
+                        Text("How much time each kind of to-do should get in a week. Leave at None for no target.")
+                    },
+                )
+            }
+            items(TodoType.entries) { type ->
+                ListItem(
+                    headlineContent = { Text(type.label, style = MaterialTheme.typography.titleMedium) },
+                    trailingContent = {
+                        MinutesStepper(
+                            typeTarget(type) ?: 0,
+                            onChange = { onSetTypeTarget(type, it) },
+                            max = TimeBudgetRepository.WEEK_MINUTES,
+                            step = 60,
+                        )
+                    },
+                )
+            }
+        }
+    }
+}

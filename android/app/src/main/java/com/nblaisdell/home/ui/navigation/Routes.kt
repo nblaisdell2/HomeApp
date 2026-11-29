@@ -17,3 +17,6 @@ import kotlinx.serialization.Serializable
 
 /** Not in the nav bar: opened from the Shopping screen's menu (HOME-66). */
 @Serializable data object StoresRoute
+
+/** Not in the nav bar: opened from the To-Do screen's Plan tab (HOME-78). */
+@Serializable data object AvailableHoursRoute

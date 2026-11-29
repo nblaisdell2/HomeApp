@@ -15,10 +15,12 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.nblaisdell.home.ui.screens.home.HomeScreen
+import com.nblaisdell.home.ui.screens.hours.AvailableHoursScreen
 import com.nblaisdell.home.ui.screens.placeholder.PlaceholderScreen
 import com.nblaisdell.home.ui.screens.settings.SettingsScreen
 import com.nblaisdell.home.ui.screens.shopping.ShoppingScreen
 import com.nblaisdell.home.ui.screens.stores.StoresScreen
+import com.nblaisdell.home.ui.screens.todo.TodoScreen
 
 /**
  * App shell. NavigationSuiteScaffold picks the navigation UI from the window size:
@@ -60,9 +62,8 @@ fun HomeNavHost(
                     onOpenSettings = { navController.navigate(SettingsRoute) },
                 )
             }
-            composable<TodoRoute> {
-                PlaceholderScreen(TopLevelDestination.Todo, "To-dos, alarms and the weekly plan.")
-            }
+            composable<TodoRoute> { TodoScreen(onOpenHours = { navController.navigate(AvailableHoursRoute) }) }
+            composable<AvailableHoursRoute> { AvailableHoursScreen(onBack = { navController.popBackStack() }) }
             composable<CalendarRoute> {
                 PlaceholderScreen(TopLevelDestination.Calendar, "This month and next, built from dated to-dos.")
             }
