@@ -1121,6 +1121,145 @@
             "description": "True when more changes are available past cursor"
           }
         }
+      },
+      "EnforcementPause": {
+        "type": "object",
+        "required": [
+          "id",
+          "startsAt",
+          "endsAt",
+          "includeReminders",
+          "reason",
+          "modifiedAt",
+          "deleted",
+          "version"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Client-generated UUID"
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When enforcement stops (now, or later for a scheduled pause)"
+          },
+          "endsAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When enforcement resumes; \"Resume now\" moves it to the present"
+          },
+          "includeReminders": {
+            "type": "boolean",
+            "description": "True: reminders are paused too. False: only alarms and blocking"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "description": "Why, e.g. sick day or vacation"
+          },
+          "deviceName": {
+            "type": "string",
+            "description": "The device it was set on (from the key that first wrote it)"
+          },
+          "modifiedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the pause was last changed on a device; used for last-write-wins"
+          },
+          "deleted": {
+            "type": "boolean",
+            "description": "Tombstone: true once a scheduled pause is cancelled"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Server change sequence number; increases on every accepted write"
+          }
+        }
+      },
+      "EnforcementPauseUpsert": {
+        "type": "object",
+        "required": [
+          "startsAt",
+          "endsAt",
+          "includeReminders",
+          "reason",
+          "modifiedAt"
+        ],
+        "properties": {
+          "startsAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When enforcement stops (now, or later for a scheduled pause)"
+          },
+          "endsAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When enforcement resumes; \"Resume now\" moves it to the present"
+          },
+          "includeReminders": {
+            "type": "boolean",
+            "description": "True: reminders are paused too. False: only alarms and blocking"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "description": "Why, e.g. sick day or vacation"
+          },
+          "modifiedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "deleted": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
+      "EnforcementPauseUpsertResult": {
+        "type": "object",
+        "required": [
+          "applied",
+          "pause"
+        ],
+        "properties": {
+          "applied": {
+            "type": "boolean",
+            "description": "False when the server already had a newer edit; the payload is then the winning version"
+          },
+          "pause": {
+            "$ref": "#/components/schemas/EnforcementPause"
+          }
+        }
+      },
+      "EnforcementPauseChanges": {
+        "type": "object",
+        "required": [
+          "pauses",
+          "cursor",
+          "hasMore"
+        ],
+        "properties": {
+          "pauses": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EnforcementPause"
+            }
+          },
+          "cursor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Pass as `since` on the next call to get only newer changes"
+          },
+          "hasMore": {
+            "type": "boolean",
+            "description": "True when more changes are available past cursor"
+          }
+        }
       }
     }
   },
@@ -1934,6 +2073,135 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/EnforcementOverrideUpsertResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/enforcement-pauses": {
+      "get": {
+        "operationId": "listEnforcementPauseChanges",
+        "summary": "Enforcement pauses changed since a cursor (use since=0 for everything)",
+        "tags": [
+          "todos"
+        ],
+        "description": "Returns pauses, including cancelled tombstones, whose version is greater than `since`. Keep calling with the returned cursor while hasMore is true.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0,
+              "default": 0
+            },
+            "in": "query",
+            "name": "since",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "default": 500
+            },
+            "in": "query",
+            "name": "limit",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnforcementPauseChanges"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/enforcement-pauses/{id}": {
+      "put": {
+        "operationId": "upsertEnforcementPause",
+        "summary": "Start, change, end or cancel (deleted=true) an enforcement pause; last write wins",
+        "tags": [
+          "todos"
+        ],
+        "description": "The device whose key first writes a pause is recorded as where it was set.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnforcementPauseUpsert"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnforcementPauseUpsertResult"
                 }
               }
             }

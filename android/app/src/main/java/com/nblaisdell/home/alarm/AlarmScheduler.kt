@@ -12,6 +12,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import com.nblaisdell.home.MainActivity
+import com.nblaisdell.home.data.repository.PauseRepository
 import com.nblaisdell.home.data.repository.TodoRepository
 import com.nblaisdell.home.di.ApplicationScope
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -42,6 +43,7 @@ import javax.inject.Singleton
 class AlarmScheduler @Inject constructor(
     @ApplicationContext private val context: Context,
     private val todos: TodoRepository,
+    private val pauses: PauseRepository,
     private val settings: DataStore<Preferences>,
     @ApplicationScope private val scope: CoroutineScope,
 ) {
@@ -51,9 +53,9 @@ class AlarmScheduler @Inject constructor(
     @OptIn(FlowPreview::class)
     fun start() {
         scope.launch {
-            combine(todos.todos, todos.occurrences) { t, o -> t to o }
+            combine(todos.todos, todos.occurrences, pauses.spans) { t, o, p -> Triple(t, o, p) }
                 .debounce(DEBOUNCE_MS)
-                .collect { (t, o) -> apply(nextTriggers(t, o, System.currentTimeMillis(), ZoneId.systemDefault())) }
+                .collect { (t, o, p) -> apply(nextTriggers(t, o, System.currentTimeMillis(), ZoneId.systemDefault(), p)) }
         }
     }
 
@@ -65,6 +67,7 @@ class AlarmScheduler @Inject constructor(
     suspend fun rescheduleAll(force: Boolean = true) {
         val triggers = nextTriggers(
             todos.todos.first(), todos.occurrences.first(), System.currentTimeMillis(), ZoneId.systemDefault(),
+            pauses.currentSpans(),
         )
         apply(triggers, force)
     }

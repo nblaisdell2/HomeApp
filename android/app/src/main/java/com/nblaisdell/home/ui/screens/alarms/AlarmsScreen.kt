@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -23,6 +24,7 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -43,11 +45,13 @@ import com.nblaisdell.home.data.todo.TodoType
 import com.nblaisdell.home.ui.components.EmptyState
 import com.nblaisdell.home.ui.components.HomeScreenScaffold
 import com.nblaisdell.home.ui.components.LoadingState
+import com.nblaisdell.home.ui.screens.settings.pausedUntilText
 import com.nblaisdell.home.ui.screens.todo.TodoSheet
 import com.nblaisdell.home.ui.theme.HomeTheme
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZoneId
 
 @Composable
 fun AlarmsScreen(onBack: () -> Unit, viewModel: AlarmsViewModel = hiltViewModel()) {
@@ -118,6 +122,24 @@ fun AlarmsContent(state: AlarmsUiState, onBack: () -> Unit, actions: AlarmsActio
                 icon = Icons.Outlined.Alarm,
             )
             else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = HomeTheme.spacing.small)) {
+                state.pause?.let { pause ->
+                    item(key = "pause") {
+                        Surface(
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            shape = MaterialTheme.shapes.medium,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = HomeTheme.spacing.medium, vertical = HomeTheme.spacing.small),
+                        ) {
+                            Text(
+                                pausedUntilText(pause.endMillis, pause.includeReminders, ZoneId.systemDefault()) +
+                                    ". Nothing below rings or blocks until then; resume it in Settings.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.padding(HomeTheme.spacing.medium),
+                            )
+                        }
+                    }
+                }
                 state.sections.forEach { section ->
                     item(key = "header-${section.level}") {
                         Text(

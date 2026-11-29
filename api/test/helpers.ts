@@ -19,7 +19,7 @@ export async function buildTestApp(): Promise<App> {
 }
 
 export async function resetData(app: App) {
-  await app.pg.query('TRUNCATE shopping_items, stores, todos, todo_occurrences, time_budgets, enforcement_overrides, devices')
+  await app.pg.query('TRUNCATE shopping_items, stores, todos, todo_occurrences, time_budgets, enforcement_overrides, enforcement_pauses, devices')
 }
 
 /** Creates a device and returns its Authorization header. */

@@ -2,6 +2,7 @@ package com.nblaisdell.home.ui.screens.settings
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Alarm
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -39,5 +40,7 @@ fun AlarmsCard(onManage: () -> Unit) {
         )
         EnforcementPermissions(readiness, onChanged = { readiness = EnforcementReadiness.of(context) })
         OutlinedButton(onClick = onManage) { Text("Manage alarms") }
+        HorizontalDivider()
+        PauseSection()
     }
 }

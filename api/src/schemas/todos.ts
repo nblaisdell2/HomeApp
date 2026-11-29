@@ -226,6 +226,42 @@ export const EnforcementOverrideChanges = Type.Object(
   { $id: 'EnforcementOverrideChanges' },
 )
 
+const pauseFields = {
+  startsAt: Type.String({ format: 'date-time', description: 'When enforcement stops (now, or later for a scheduled pause)' }),
+  endsAt: Type.String({ format: 'date-time', description: 'When enforcement resumes; "Resume now" moves it to the present' }),
+  includeReminders: Type.Boolean({ description: 'True: reminders are paused too. False: only alarms and blocking' }),
+  reason: Type.String({ minLength: 1, maxLength: 500, description: 'Why, e.g. sick day or vacation' }),
+}
+
+export const EnforcementPause = Type.Object(
+  {
+    id: Type.String({ format: 'uuid', description: 'Client-generated UUID' }),
+    ...pauseFields,
+    deviceName: Type.Optional(Type.String({ description: 'The device it was set on (from the key that first wrote it)' })),
+    modifiedAt: modifiedAt('When the pause was last changed on a device; used for last-write-wins'),
+    deleted: Type.Boolean({ description: 'Tombstone: true once a scheduled pause is cancelled' }),
+    version: version(),
+  },
+  { $id: 'EnforcementPause' },
+)
+export type EnforcementPause = Static<typeof EnforcementPause>
+
+export const EnforcementPauseUpsert = Type.Object(
+  { ...pauseFields, modifiedAt: modifiedAt(), deleted: Type.Optional(Type.Boolean({ default: false })) },
+  { $id: 'EnforcementPauseUpsert' },
+)
+export type EnforcementPauseUpsert = Static<typeof EnforcementPauseUpsert>
+
+export const EnforcementPauseUpsertResult = Type.Object(
+  { applied: applied(), pause: ref(EnforcementPause) },
+  { $id: 'EnforcementPauseUpsertResult' },
+)
+
+export const EnforcementPauseChanges = Type.Object(
+  { pauses: Type.Array(ref(EnforcementPause)), cursor: cursor(), hasMore: hasMore() },
+  { $id: 'EnforcementPauseChanges' },
+)
+
 /** Every schema in this file, in an order where each one's $refs are registered before it. */
 export const todoSchemas = [
   TodoType,
@@ -252,4 +288,8 @@ export const todoSchemas = [
   EnforcementOverrideUpsert,
   EnforcementOverrideUpsertResult,
   EnforcementOverrideChanges,
+  EnforcementPause,
+  EnforcementPauseUpsert,
+  EnforcementPauseUpsertResult,
+  EnforcementPauseChanges,
 ]

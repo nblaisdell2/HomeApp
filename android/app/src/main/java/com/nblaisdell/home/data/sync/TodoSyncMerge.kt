@@ -2,12 +2,15 @@ package com.nblaisdell.home.data.sync
 
 import com.nblaisdell.home.data.local.Converters
 import com.nblaisdell.home.data.local.EnforcementOverrideEntity
+import com.nblaisdell.home.data.local.EnforcementPauseEntity
 import com.nblaisdell.home.data.local.TimeBudgetEntity
 import com.nblaisdell.home.data.local.TodoEntity
 import com.nblaisdell.home.data.local.TodoOccurrenceEntity
 import com.nblaisdell.home.data.remote.generated.model.EnforcementLevel
 import com.nblaisdell.home.data.remote.generated.model.EnforcementOverride
 import com.nblaisdell.home.data.remote.generated.model.EnforcementOverrideUpsert
+import com.nblaisdell.home.data.remote.generated.model.EnforcementPause
+import com.nblaisdell.home.data.remote.generated.model.EnforcementPauseUpsert
 import com.nblaisdell.home.data.remote.generated.model.RecurrenceFrequency
 import com.nblaisdell.home.data.remote.generated.model.TimeBudget
 import com.nblaisdell.home.data.remote.generated.model.TimeBudgetScope
@@ -159,6 +162,32 @@ internal fun EnforcementOverride.toEntity() = EnforcementOverrideEntity(
     kind = OverrideKind.valueOf(kind.name.uppercase()),
     reason = reason,
     overriddenAt = parseInstant(overriddenAt),
+    deviceName = deviceName,
+    modifiedAt = parseInstant(modifiedAt),
+    deleted = deleted,
+    serverVersion = version,
+    pendingSync = false,
+)
+
+internal fun mergeServerPause(local: EnforcementPauseEntity?, server: EnforcementPause): EnforcementPauseEntity? =
+    if (local != null && keepLocal(local.pendingSync, local.modifiedAt, server.modifiedAt)) null
+    else server.toEntity()
+
+internal fun EnforcementPauseEntity.toUpsert() = EnforcementPauseUpsert(
+    startsAt = formatInstant(startsAt),
+    endsAt = formatInstant(endsAt),
+    includeReminders = includeReminders,
+    reason = reason,
+    modifiedAt = formatInstant(modifiedAt),
+    deleted = deleted,
+)
+
+internal fun EnforcementPause.toEntity() = EnforcementPauseEntity(
+    id = id.toString(),
+    startsAt = parseInstant(startsAt),
+    endsAt = parseInstant(endsAt),
+    includeReminders = includeReminders,
+    reason = reason,
     deviceName = deviceName,
     modifiedAt = parseInstant(modifiedAt),
     deleted = deleted,

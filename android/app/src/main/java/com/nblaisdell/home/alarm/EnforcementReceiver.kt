@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import androidx.core.content.ContextCompat
+import com.nblaisdell.home.data.repository.PauseRepository
 import com.nblaisdell.home.data.repository.TodoRepository
 import com.nblaisdell.home.di.ApplicationScope
 import dagger.hilt.android.AndroidEntryPoint
@@ -22,6 +23,7 @@ import javax.inject.Inject
 class EnforcementReceiver : BroadcastReceiver() {
     @Inject lateinit var scheduler: AlarmScheduler
     @Inject lateinit var todos: TodoRepository
+    @Inject lateinit var pauses: PauseRepository
     @Inject @ApplicationScope lateinit var scope: CoroutineScope
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -41,7 +43,8 @@ class EnforcementReceiver : BroadcastReceiver() {
                 if (kind == TriggerKind.REMINDER) {
                     val todo = todos.get(todoId)
                     val row = occurrenceRow(todos.history(todoId).first(), date)
-                    if (todo != null && needsEnforcement(todo, row)) EnforcementNotifications.postReminder(context, todo)
+                    val paused = pausedAt(pauses.currentSpans(), System.currentTimeMillis(), TriggerKind.REMINDER)
+                    if (todo != null && needsEnforcement(todo, row) && !paused) EnforcementNotifications.postReminder(context, todo)
                 }
                 scheduler.rescheduleAll(force = false)
             } finally {

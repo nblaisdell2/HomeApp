@@ -2,6 +2,9 @@ package com.nblaisdell.home.ui.screens.alarms
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.nblaisdell.home.alarm.PauseSpan
+import com.nblaisdell.home.alarm.activePause
+import com.nblaisdell.home.data.repository.PauseRepository
 import com.nblaisdell.home.data.repository.TodoDraft
 import com.nblaisdell.home.data.repository.TodoRepository
 import com.nblaisdell.home.data.repository.toDraft
@@ -23,12 +26,15 @@ data class AlarmsUiState(
     val loading: Boolean = true,
     val sections: List<AlarmSection> = emptyList(),
     val today: LocalDate = LocalDate.now(),
+    /** The pause on now (HOME-88), if any: shown as a banner. */
+    val pause: PauseSpan? = null,
 )
 
 /** The Alarms screen (HOME-30): view, edit and remove alarms, blocking and reminders. */
 @HiltViewModel
 class AlarmsViewModel @Inject constructor(
     private val repository: TodoRepository,
+    pauses: PauseRepository,
     private val today: Today,
 ) : ViewModel() {
 
@@ -41,12 +47,14 @@ class AlarmsViewModel @Inject constructor(
     }
 
     val uiState: StateFlow<AlarmsUiState> =
-        combine(repository.todos, repository.occurrences, minutes) { todos, occurrences, _ ->
+        combine(repository.todos, repository.occurrences, pauses.spans, minutes) { todos, occurrences, spans, _ ->
             val zone = ZoneId.systemDefault()
+            val now = today.millis()
             AlarmsUiState(
                 loading = false,
-                sections = alarmSections(todos, occurrences, today.millis(), zone),
+                sections = alarmSections(todos, occurrences, now, zone, spans),
                 today = today.now(),
+                pause = activePause(spans, now),
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AlarmsUiState())
 

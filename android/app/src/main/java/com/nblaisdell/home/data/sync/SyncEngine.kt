@@ -1,5 +1,6 @@
 package com.nblaisdell.home.data.sync
 
+import com.nblaisdell.home.data.local.EnforcementPauseDao
 import com.nblaisdell.home.data.local.EnforcementOverrideDao
 import com.nblaisdell.home.data.local.ShoppingItemDao
 import com.nblaisdell.home.data.local.StoreDao
@@ -47,6 +48,7 @@ class SyncEngine internal constructor(
         occurrenceDao: TodoOccurrenceDao,
         budgetDao: TimeBudgetDao,
         overrideDao: EnforcementOverrideDao,
+        pauseDao: EnforcementPauseDao,
         syncStateDao: SyncStateDao,
         transaction: TransactionRunner,
     ) : this(
@@ -57,6 +59,7 @@ class SyncEngine internal constructor(
             TodoOccurrenceSync(todosApi, occurrenceDao, syncStateDao, transaction),
             TimeBudgetSync(todosApi, budgetDao, syncStateDao, transaction),
             EnforcementOverrideSync(todosApi, overrideDao, syncStateDao, transaction),
+            EnforcementPauseSync(todosApi, pauseDao, syncStateDao, transaction),
         ),
         StoreMerger(storeDao, itemDao, transaction),
     )

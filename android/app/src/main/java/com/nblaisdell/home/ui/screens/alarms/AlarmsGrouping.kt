@@ -1,6 +1,7 @@
 package com.nblaisdell.home.ui.screens.alarms
 
 import com.nblaisdell.home.alarm.DEFAULT_DISMISS_DELAY_SECONDS
+import com.nblaisdell.home.alarm.PauseSpan
 import com.nblaisdell.home.alarm.nextBlockWindow
 import com.nblaisdell.home.alarm.nextTrigger
 import com.nblaisdell.home.data.local.TodoEntity
@@ -38,6 +39,7 @@ fun alarmSections(
     occurrences: Collection<TodoOccurrenceEntity>,
     nowMillis: Long,
     zone: ZoneId,
+    pauses: Collection<PauseSpan> = emptyList(),
 ): List<AlarmSection> {
     val rowsByTodo = occurrences.groupBy { it.todoId }
     val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
@@ -55,10 +57,10 @@ fun alarmSections(
     fun timeOf(millis: Long) = Instant.ofEpochMilli(millis).atZone(zone).toLocalTime().format(TIME)
 
     fun row(todo: TodoEntity): AlarmRow {
-        val next = nextTrigger(todo, rowsByTodo[todo.id].orEmpty(), nowMillis, zone)?.atMillis
+        val next = nextTrigger(todo, rowsByTodo[todo.id].orEmpty(), nowMillis, zone, pauses)?.atMillis
         val label = when (todo.enforcement) {
             Enforcement.BLOCKING -> {
-                val window = nextBlockWindow(todo, rowsByTodo[todo.id].orEmpty(), nowMillis, zone)
+                val window = nextBlockWindow(todo, rowsByTodo[todo.id].orEmpty(), nowMillis, zone, pauses)
                 when {
                     todo.enforceStart == null || todo.enforceEnd == null -> "No window set"
                     window == null -> "No upcoming block"

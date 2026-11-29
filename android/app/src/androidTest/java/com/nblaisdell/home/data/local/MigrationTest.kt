@@ -146,6 +146,33 @@ class MigrationTest {
         db.close()
     }
 
+    @Test
+    fun migrate5To6_addsPausesAndKeepsOverrides() {
+        helper.createDatabase(DB, 5).use { db ->
+            db.execSQL(
+                """INSERT INTO enforcement_overrides (id, todo_id, occurrence_id, kind, reason, overridden_at, modified_at, deleted, pending_sync)
+                   VALUES ('o', 't', 'occ', 'ALARM', 'Sick day', 1, 1, 0, 0)""",
+            )
+        }
+
+        val db = helper.runMigrationsAndValidate(DB, 6, true, MIGRATION_5_6)
+
+        db.query("SELECT reason FROM enforcement_overrides WHERE id = 'o'").use { c ->
+            c.moveToFirst()
+            assertEquals("Sick day", c.getString(0))
+        }
+        db.execSQL(
+            """INSERT INTO enforcement_pauses (id, starts_at, ends_at, include_reminders, reason, modified_at, deleted, pending_sync)
+               VALUES ('p', 1, 2, 1, 'Vacation', 1, 0, 1)""",
+        )
+        db.query("SELECT reason, include_reminders FROM enforcement_pauses").use { c ->
+            c.moveToFirst()
+            assertEquals("Vacation", c.getString(0))
+            assertEquals(1, c.getInt(1))
+        }
+        db.close()
+    }
+
     private companion object {
         const val DB = "migration-test.db"
     }
