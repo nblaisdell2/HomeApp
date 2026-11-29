@@ -2,6 +2,7 @@ package com.nblaisdell.home.data.sync
 
 import com.nblaisdell.home.data.local.EnforcementPauseDao
 import com.nblaisdell.home.data.local.EnforcementOverrideDao
+import com.nblaisdell.home.data.local.PlannedBlockDao
 import com.nblaisdell.home.data.local.ShoppingItemDao
 import com.nblaisdell.home.data.local.StoreDao
 import com.nblaisdell.home.data.local.SyncStateDao
@@ -49,6 +50,7 @@ class SyncEngine internal constructor(
         budgetDao: TimeBudgetDao,
         overrideDao: EnforcementOverrideDao,
         pauseDao: EnforcementPauseDao,
+        blockDao: PlannedBlockDao,
         syncStateDao: SyncStateDao,
         transaction: TransactionRunner,
     ) : this(
@@ -60,6 +62,7 @@ class SyncEngine internal constructor(
             TimeBudgetSync(todosApi, budgetDao, syncStateDao, transaction),
             EnforcementOverrideSync(todosApi, overrideDao, syncStateDao, transaction),
             EnforcementPauseSync(todosApi, pauseDao, syncStateDao, transaction),
+            PlannedBlockSync(todosApi, blockDao, syncStateDao, transaction),
         ),
         StoreMerger(storeDao, itemDao, transaction),
     )

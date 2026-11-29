@@ -131,6 +131,25 @@ val MIGRATION_5_6 = object : Migration(5, 6) {
     }
 }
 
+/**
+ * v6 → v7 (HOME-5): planned blocks on the weekly plan, and the saved typical week. A new table,
+ * so nothing to transform; its cursor starts at 0 and the first sync pulls everything. DDL from
+ * schemas/7.json.
+ */
+val MIGRATION_6_7 = object : Migration(6, 7) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `planned_blocks` (`id` TEXT NOT NULL, `todo_id` TEXT NOT NULL, " +
+                "`occurrence_date` TEXT, `template` INTEGER NOT NULL, `date` TEXT, `weekday` INTEGER, " +
+                "`start_minute` INTEGER NOT NULL, `minutes` INTEGER NOT NULL, `modified_at` INTEGER NOT NULL, " +
+                "`deleted` INTEGER NOT NULL, `server_version` INTEGER, `pending_sync` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_planned_blocks_pending_sync` ON `planned_blocks` (`pending_sync`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_planned_blocks_date` ON `planned_blocks` (`date`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_planned_blocks_todo_id` ON `planned_blocks` (`todo_id`)")
+    }
+}
+
 private val TODO_SCHEMA_V3 = listOf(
     "CREATE TABLE IF NOT EXISTS `todos` (`id` TEXT NOT NULL, `title` TEXT NOT NULL, `type` TEXT NOT NULL, `notes` TEXT, `due_date` TEXT, `due_time` TEXT, `estimate_minutes` INTEGER, `enforcement` TEXT NOT NULL, `enforce_start` TEXT, `enforce_end` TEXT, `rec_freq` TEXT, `rec_interval` INTEGER, `rec_weekdays` INTEGER, `rec_month_day` INTEGER, `rec_starts_on` TEXT, `rec_ends_on` TEXT, `rec_carry_over` INTEGER NOT NULL, `weekly_target_minutes` INTEGER, `steps` TEXT NOT NULL, `modified_at` INTEGER NOT NULL, `deleted` INTEGER NOT NULL, `server_version` INTEGER, `pending_sync` INTEGER NOT NULL, PRIMARY KEY(`id`))",
     "CREATE INDEX IF NOT EXISTS `index_todos_pending_sync` ON `todos` (`pending_sync`)",

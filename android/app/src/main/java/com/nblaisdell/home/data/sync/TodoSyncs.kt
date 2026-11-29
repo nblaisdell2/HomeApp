@@ -2,7 +2,10 @@ package com.nblaisdell.home.data.sync
 
 import com.nblaisdell.home.data.local.EnforcementPauseDao
 import com.nblaisdell.home.data.local.EnforcementPauseEntity
+import com.nblaisdell.home.data.local.PlannedBlockDao
+import com.nblaisdell.home.data.local.PlannedBlockEntity
 import com.nblaisdell.home.data.remote.generated.model.EnforcementPause
+import com.nblaisdell.home.data.remote.generated.model.PlannedBlock
 import com.nblaisdell.home.data.remote.generated.model.EnforcementOverride
 import com.nblaisdell.home.data.local.EnforcementOverrideEntity
 import com.nblaisdell.home.data.local.EnforcementOverrideDao
@@ -191,5 +194,39 @@ internal class EnforcementPauseSync(
 
     companion object {
         const val CURSOR = "enforcement_pauses.cursor"
+    }
+}
+
+/** Time blocks on the weekly plan and the saved typical week (HOME-5). Pushed after the to-dos they place. */
+internal class PlannedBlockSync(
+    private val api: TodosApi,
+    private val dao: PlannedBlockDao,
+    syncStateDao: SyncStateDao,
+    transaction: TransactionRunner,
+) : CursorSync<PlannedBlockEntity, PlannedBlock>(syncStateDao, transaction, CURSOR) {
+    override suspend fun pending() = dao.getPending()
+    override fun PlannedBlockEntity.key() = id
+    override fun PlannedBlockEntity.modified() = modifiedAt
+    override suspend fun getLocal(id: String) = dao.getById(id)
+
+    override suspend fun upload(local: PlannedBlockEntity): Uploaded<PlannedBlock> {
+        val result = api.upsertPlannedBlock(UUID.fromString(local.id), local.toUpsert()).bodyOrThrow()
+        return Uploaded(result.applied, result.block)
+    }
+
+    override suspend fun markSynced(local: PlannedBlockEntity, server: PlannedBlock) =
+        dao.markSynced(local.id, local.modifiedAt, server.version)
+
+    override suspend fun adopt(server: PlannedBlock) = dao.upsert(server.toEntity())
+    override suspend fun merge(local: PlannedBlockEntity?, server: PlannedBlock) {
+        mergeServerBlock(local, server)?.let { dao.upsert(it) }
+    }
+
+    override fun PlannedBlock.serverKey() = id.toString()
+    override suspend fun fetch(since: Long) =
+        api.listPlannedBlockChanges(since = since).bodyOrThrow().let { ChangePage(it.blocks, it.cursor, it.hasMore) }
+
+    companion object {
+        const val CURSOR = "planned_blocks.cursor"
     }
 }

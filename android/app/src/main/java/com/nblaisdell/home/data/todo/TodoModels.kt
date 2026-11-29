@@ -30,7 +30,7 @@ enum class OccurrenceStatus { OPEN, DONE, SKIPPED }
 enum class OverrideKind { ALARM, BLOCKING }
 
 /** What a [com.nblaisdell.home.data.local.TimeBudgetEntity] row means; see its `key`. */
-enum class BudgetScope { WEEKDAY, DATE, TYPE }
+enum class BudgetScope { WEEKDAY, DATE, TYPE, DAY_START, DAY_END }
 
 /** One checklist step (HOME-73). Its checked state lives on each occurrence. */
 @Serializable

@@ -25,8 +25,9 @@ import androidx.room.Upsert
         TimeBudgetEntity::class,
         EnforcementOverrideEntity::class,
         EnforcementPauseEntity::class,
+        PlannedBlockEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -39,6 +40,7 @@ abstract class HomeDatabase : RoomDatabase() {
     abstract fun timeBudgetDao(): TimeBudgetDao
     abstract fun enforcementOverrideDao(): EnforcementOverrideDao
     abstract fun enforcementPauseDao(): EnforcementPauseDao
+    abstract fun plannedBlockDao(): PlannedBlockDao
 
     companion object {
         const val NAME = "home.db"

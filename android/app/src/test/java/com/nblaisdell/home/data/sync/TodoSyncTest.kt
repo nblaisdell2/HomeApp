@@ -4,6 +4,12 @@ import com.nblaisdell.home.data.local.EnforcementOverrideDao
 import com.nblaisdell.home.data.local.EnforcementOverrideEntity
 import com.nblaisdell.home.data.local.EnforcementPauseDao
 import com.nblaisdell.home.data.local.EnforcementPauseEntity
+import com.nblaisdell.home.data.local.PlannedBlockDao
+import com.nblaisdell.home.data.local.PlannedBlockEntity
+import com.nblaisdell.home.data.remote.generated.model.PlannedBlock
+import com.nblaisdell.home.data.remote.generated.model.PlannedBlockChanges
+import com.nblaisdell.home.data.remote.generated.model.PlannedBlockUpsert
+import com.nblaisdell.home.data.remote.generated.model.PlannedBlockUpsertResult
 import com.nblaisdell.home.data.remote.generated.model.EnforcementOverride
 import com.nblaisdell.home.data.remote.generated.model.EnforcementOverrideChanges
 import com.nblaisdell.home.data.remote.generated.model.EnforcementOverrideUpsert
@@ -221,6 +227,67 @@ class TodoSyncTest {
     }
 
     @Test
+    fun `a block placed on one device reaches the other, and moving and removing it do too (HOME-5)`() = runTest {
+        val id = UUID.randomUUID().toString()
+        val day = LocalDate.of(2026, 12, 1)
+        phone.blocks.upsert(
+            PlannedBlockEntity(
+                id = id, todoId = todoId.toString(), occurrenceDate = day, date = day,
+                startMinute = 19 * 60, minutes = 60, modifiedAt = 1_000, pendingSync = true,
+            ),
+        )
+        phone.sync()
+        tablet.sync()
+        val copy = tablet.blocks.getById(id)!!
+        assertEquals(day, copy.date)
+        assertEquals(day, copy.occurrenceDate)
+        assertEquals(19 * 60, copy.startMinute)
+        assertEquals(null, copy.weekday)
+
+        tablet.blocks.upsert(copy.copy(date = day.plusDays(1), startMinute = 600, minutes = 90, modifiedAt = 2_000, pendingSync = true))
+        tablet.sync()
+        phone.sync()
+        assertEquals(600, phone.blocks.getById(id)!!.startMinute)
+        assertEquals(day.plusDays(1), phone.blocks.getById(id)!!.date)
+
+        phone.blocks.upsert(phone.blocks.getById(id)!!.copy(deleted = true, modifiedAt = 3_000, pendingSync = true))
+        phone.sync()
+        tablet.sync()
+        assertTrue(tablet.blocks.getById(id)!!.deleted)
+    }
+
+    @Test
+    fun `a template block round-trips with its weekday and no date`() = runTest {
+        val id = UUID.randomUUID().toString()
+        phone.blocks.upsert(
+            PlannedBlockEntity(
+                id = id, todoId = todoId.toString(), template = true, weekday = 3,
+                startMinute = 420, minutes = 30, modifiedAt = 1_000, pendingSync = true,
+            ),
+        )
+        phone.sync()
+        tablet.sync()
+        val copy = tablet.blocks.getById(id)!!
+        assertTrue(copy.template)
+        assertEquals(3, copy.weekday)
+        assertEquals(null, copy.date)
+    }
+
+    @Test
+    fun `day window budgets map to the API's snake_case scope names`() {
+        val budget = TimeBudgetEntity(TodoIds.timeBudget(BudgetScope.DAY_START, "1"), BudgetScope.DAY_START, "1", 360, modifiedAt = 1)
+        val upsert = budget.toUpsert()
+        assertEquals("day_start", upsert.scope.value)
+        val json = Json(Serializer.kotlinxSerializationJson) { explicitNulls = false }
+        val decoded = json.decodeFromString(
+            TimeBudget.serializer(),
+            """{"id":"${budget.id}","scope":"day_end","key":"7","minutes":1380,
+               "modifiedAt":"2026-11-28T12:00:00.000Z","deleted":false,"version":3}""",
+        )
+        assertEquals(BudgetScope.DAY_END, decoded.toEntity().scope)
+    }
+
+    @Test
     fun `the generated models decode the API's JSON, enums included`() {
         val json = Json(Serializer.kotlinxSerializationJson) { explicitNulls = false }
         val todo = json.decodeFromString(
@@ -242,6 +309,7 @@ class TodoSyncTest {
         val budgets = FakeBudgetDao()
         val overrides = FakeOverrideDao()
         val pauses = FakePauseDao()
+        val blocks = FakeBlockDao()
         private val state = FakeSyncStateDao()
         private val syncs = listOf(
             TodoSync(api, todos, state, NoTransaction),
@@ -249,6 +317,7 @@ class TodoSyncTest {
             TimeBudgetSync(api, budgets, state, NoTransaction),
             EnforcementOverrideSync(api, overrides, state, NoTransaction),
             EnforcementPauseSync(api, pauses, state, NoTransaction),
+            PlannedBlockSync(api, blocks, state, NoTransaction),
         )
 
         suspend fun sync() {
@@ -268,6 +337,7 @@ class TodoSyncTest {
         val budgets = linkedMapOf<String, TimeBudget>()
         val overrides = linkedMapOf<String, EnforcementOverride>()
         val pauses = linkedMapOf<String, EnforcementPause>()
+        val blocks = linkedMapOf<String, PlannedBlock>()
 
         private fun <T> write(rows: MutableMap<String, T>, id: String, modifiedAt: String, current: (T) -> String, build: (Long) -> T): Pair<Boolean, T> {
             val existing = rows[id]
@@ -356,6 +426,41 @@ class TodoSyncTest {
         override suspend fun listTimeBudgetChanges(since: Long, limit: Int): Response<TimeBudgetChanges> {
             val rows = budgets.values.filter { it.version > since }.sortedBy { it.version }
             return Response.success(TimeBudgetChanges(rows, rows.lastOrNull()?.version ?: since, false))
+        }
+
+        override suspend fun upsertPlannedBlock(id: UUID, plannedBlockUpsert: PlannedBlockUpsert): Response<PlannedBlockUpsertResult> {
+            val u = plannedBlockUpsert
+            val (applied, row) = write(blocks, id.toString(), u.modifiedAt, { it.modifiedAt }) { v ->
+                PlannedBlock(
+                    id = id, todoId = u.todoId, template = u.template, startMinute = u.startMinute, minutes = u.minutes,
+                    modifiedAt = u.modifiedAt, deleted = u.deleted ?: false, version = v,
+                    occurrenceDate = u.occurrenceDate, date = u.date, weekday = u.weekday,
+                )
+            }
+            return Response.success(PlannedBlockUpsertResult(applied, row))
+        }
+
+        override suspend fun listPlannedBlockChanges(since: Long, limit: Int): Response<PlannedBlockChanges> {
+            val rows = blocks.values.filter { it.version > since }.sortedBy { it.version }
+            return Response.success(PlannedBlockChanges(rows, rows.lastOrNull()?.version ?: since, false))
+        }
+    }
+
+    private class FakeBlockDao : PlannedBlockDao {
+        private val rows = MutableStateFlow<Map<String, PlannedBlockEntity>>(emptyMap())
+        override fun observeRange(from: LocalDate, to: LocalDate): Flow<List<PlannedBlockEntity>> =
+            rows.map { r -> r.values.filter { !it.deleted && !it.template && it.date != null && it.date in from..to } }
+        override fun observePlanned(): Flow<List<PlannedBlockEntity>> = rows.map { r -> r.values.filter { !it.deleted && !it.template } }
+        override fun observeTemplate(): Flow<List<PlannedBlockEntity>> = rows.map { r -> r.values.filter { !it.deleted && it.template } }
+        override suspend fun getForTodo(todoId: String) = rows.value.values.filter { !it.deleted && !it.template && it.todoId == todoId }
+        override suspend fun getById(id: String) = rows.value[id]
+        override suspend fun getPending() = rows.value.values.filter { it.pendingSync }
+        override suspend fun upsert(block: PlannedBlockEntity) {
+            rows.value = rows.value + (block.id to block)
+        }
+        override suspend fun markSynced(id: String, uploadedModifiedAt: Long, serverVersion: Long) {
+            val row = rows.value[id] ?: return
+            if (row.modifiedAt == uploadedModifiedAt) upsert(row.copy(pendingSync = false, serverVersion = serverVersion))
         }
     }
 

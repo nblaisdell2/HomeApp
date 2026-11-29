@@ -8,6 +8,8 @@ import com.nblaisdell.home.data.local.MIGRATION_2_3
 import com.nblaisdell.home.data.local.MIGRATION_3_4
 import com.nblaisdell.home.data.local.MIGRATION_4_5
 import com.nblaisdell.home.data.local.MIGRATION_5_6
+import com.nblaisdell.home.data.local.MIGRATION_6_7
+import com.nblaisdell.home.data.local.PlannedBlockDao
 import com.nblaisdell.home.data.local.RoomTransactionRunner
 import com.nblaisdell.home.data.local.ShoppingItemDao
 import com.nblaisdell.home.data.local.StoreDao
@@ -34,7 +36,7 @@ object DatabaseModule {
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): HomeDatabase =
         Room.databaseBuilder(context, HomeDatabase::class.java, HomeDatabase.NAME)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
             .build()
 
     @Provides
@@ -60,6 +62,9 @@ object DatabaseModule {
 
     @Provides
     fun provideEnforcementPauseDao(db: HomeDatabase): EnforcementPauseDao = db.enforcementPauseDao()
+
+    @Provides
+    fun providePlannedBlockDao(db: HomeDatabase): PlannedBlockDao = db.plannedBlockDao()
 }
 
 @Module

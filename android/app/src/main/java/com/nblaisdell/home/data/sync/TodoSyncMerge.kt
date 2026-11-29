@@ -3,6 +3,7 @@ package com.nblaisdell.home.data.sync
 import com.nblaisdell.home.data.local.Converters
 import com.nblaisdell.home.data.local.EnforcementOverrideEntity
 import com.nblaisdell.home.data.local.EnforcementPauseEntity
+import com.nblaisdell.home.data.local.PlannedBlockEntity
 import com.nblaisdell.home.data.local.TimeBudgetEntity
 import com.nblaisdell.home.data.local.TodoEntity
 import com.nblaisdell.home.data.local.TodoOccurrenceEntity
@@ -11,6 +12,8 @@ import com.nblaisdell.home.data.remote.generated.model.EnforcementOverride
 import com.nblaisdell.home.data.remote.generated.model.EnforcementOverrideUpsert
 import com.nblaisdell.home.data.remote.generated.model.EnforcementPause
 import com.nblaisdell.home.data.remote.generated.model.EnforcementPauseUpsert
+import com.nblaisdell.home.data.remote.generated.model.PlannedBlock
+import com.nblaisdell.home.data.remote.generated.model.PlannedBlockUpsert
 import com.nblaisdell.home.data.remote.generated.model.RecurrenceFrequency
 import com.nblaisdell.home.data.remote.generated.model.TimeBudget
 import com.nblaisdell.home.data.remote.generated.model.TimeBudgetScope
@@ -196,7 +199,7 @@ internal fun EnforcementPause.toEntity() = EnforcementPauseEntity(
 )
 
 internal fun TimeBudgetEntity.toUpsert() = TimeBudgetUpsert(
-    scope = TimeBudgetScope.valueOf(scope.name.lowercase()),
+    scope = TimeBudgetScope.entries.first { it.value == scope.name.lowercase() },
     key = key,
     minutes = minutes,
     modifiedAt = formatInstant(modifiedAt),
@@ -205,8 +208,39 @@ internal fun TimeBudgetEntity.toUpsert() = TimeBudgetUpsert(
 
 internal fun TimeBudget.toEntity() = TimeBudgetEntity(
     id = id.toString(),
-    scope = BudgetScope.valueOf(scope.name.uppercase()),
+    scope = BudgetScope.valueOf(scope.value.uppercase()),
     key = key,
+    minutes = minutes,
+    modifiedAt = parseInstant(modifiedAt),
+    deleted = deleted,
+    serverVersion = version,
+    pendingSync = false,
+)
+
+internal fun mergeServerBlock(local: PlannedBlockEntity?, server: PlannedBlock): PlannedBlockEntity? =
+    if (local != null && keepLocal(local.pendingSync, local.modifiedAt, server.modifiedAt)) null
+    else server.toEntity()
+
+internal fun PlannedBlockEntity.toUpsert() = PlannedBlockUpsert(
+    todoId = UUID.fromString(todoId),
+    template = template,
+    startMinute = startMinute,
+    minutes = minutes,
+    modifiedAt = formatInstant(modifiedAt),
+    occurrenceDate = occurrenceDate?.toString(),
+    date = date?.toString(),
+    weekday = weekday,
+    deleted = deleted,
+)
+
+internal fun PlannedBlock.toEntity() = PlannedBlockEntity(
+    id = id.toString(),
+    todoId = todoId.toString(),
+    occurrenceDate = occurrenceDate?.let(LocalDate::parse),
+    template = template,
+    date = date?.let(LocalDate::parse),
+    weekday = weekday,
+    startMinute = startMinute,
     minutes = minutes,
     modifiedAt = parseInstant(modifiedAt),
     deleted = deleted,
