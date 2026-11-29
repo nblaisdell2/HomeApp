@@ -38,6 +38,10 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -115,6 +119,12 @@ data class WeekActions(
     /** Open the to-do's edit sheet. */
     val onOpenTodo: (String) -> Unit = {},
     val onOpenHours: () -> Unit = {},
+    /** Fill this week from last week's plan (HOME-79). */
+    val onCopyLastWeek: () -> Unit = {},
+    /** Fill this week from the saved typical week. */
+    val onApplyTemplate: () -> Unit = {},
+    /** Save this week as the typical week. */
+    val onSaveTemplate: () -> Unit = {},
 )
 
 private val HOUR_HEIGHT = 48.dp
@@ -161,6 +171,7 @@ internal fun WeekTab(
     weekStart: LocalDate,
     grid: WeekGrid,
     actions: WeekActions,
+    hasTemplate: Boolean = false,
 ) {
     val density = LocalDensity.current
     val minutePx = with(density) { MINUTE_HEIGHT.toPx() }
@@ -220,6 +231,7 @@ internal fun WeekTab(
                 today = today,
                 weekStart = weekStart,
                 grid = grid,
+                hasTemplate = hasTemplate,
                 open = summaryOpen,
                 onToggle = { summaryOpen = !summaryOpen },
                 actions = actions,
@@ -331,11 +343,64 @@ private fun defaultStart(grid: WeekGrid, item: TrayItem, today: LocalDate): Int 
     return (due ?: 18 * 60).coerceIn(window.start, (window.end - item.defaultMinutes).coerceAtLeast(window.start))
 }
 
+/**
+ * Start the week from last week or the typical week, or save this week as the typical week
+ * (HOME-79). Saving over an existing typical week asks first.
+ */
+@Composable
+private fun WeekMenu(hasTemplate: Boolean, weekHasBlocks: Boolean, actions: WeekActions) {
+    var open by remember { mutableStateOf(false) }
+    var confirmingSave by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "Week options") }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(
+                text = { Text("Copy last week") },
+                onClick = {
+                    open = false
+                    actions.onCopyLastWeek()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("Apply typical week") },
+                enabled = hasTemplate,
+                onClick = {
+                    open = false
+                    actions.onApplyTemplate()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("Save as typical week") },
+                enabled = weekHasBlocks,
+                onClick = {
+                    open = false
+                    if (hasTemplate) confirmingSave = true else actions.onSaveTemplate()
+                },
+            )
+        }
+    }
+    if (confirmingSave) {
+        AlertDialog(
+            onDismissRequest = { confirmingSave = false },
+            title = { Text("Replace your typical week?") },
+            text = { Text("This week's blocks become the typical week. The one you saved before is replaced.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmingSave = false
+                    actions.onSaveTemplate()
+                }) { Text("Replace") }
+            },
+            dismissButton = { TextButton(onClick = { confirmingSave = false }) { Text("Cancel") } },
+        )
+    }
+}
+
 @Composable
 private fun WeekHeader(
     today: LocalDate,
     weekStart: LocalDate,
     grid: WeekGrid,
+    hasTemplate: Boolean,
     open: Boolean,
     onToggle: () -> Unit,
     actions: WeekActions,
@@ -357,6 +422,7 @@ private fun WeekHeader(
                 TextButton(onClick = { actions.onSelectWeek(today) }) { Text("This week") }
             }
             Spacer(Modifier.weight(1f))
+            WeekMenu(hasTemplate = hasTemplate, weekHasBlocks = grid.days.any { it.blocks.isNotEmpty() }, actions = actions)
             IconButton(onClick = onToggle) {
                 Icon(
                     if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,

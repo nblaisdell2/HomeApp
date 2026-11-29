@@ -107,6 +107,10 @@ fun TodoScreen(onOpenHours: () -> Unit = {}, onOpenAlarms: () -> Unit = {}, view
             ),
             onRemoveBlock = viewModel::removeBlock,
             onRestoreBlock = viewModel::restoreBlock,
+            onCopyLastWeek = viewModel::copyLastWeek,
+            onApplyTemplate = viewModel::applyTemplate,
+            onSaveTemplate = viewModel::saveTemplate,
+            onRemoveBlocks = viewModel::removeBlocks,
         ),
     )
 }
@@ -132,6 +136,13 @@ data class TodoActions(
     /** Takes a block off the plan; the callback gets it, for Undo. */
     val onRemoveBlock: (blockId: String, (PlannedBlockEntity?) -> Unit) -> Unit = { _, _ -> },
     val onRestoreBlock: (blockId: String) -> Unit = {},
+    /** Fills the shown week from last week (HOME-79); the callback gets the new blocks' ids, for Undo. */
+    val onCopyLastWeek: ((List<String>) -> Unit) -> Unit = {},
+    /** Fills the shown week from the typical week; the callback gets the new blocks' ids. */
+    val onApplyTemplate: ((List<String>) -> Unit) -> Unit = {},
+    /** Saves the shown week as the typical week; the callback gets how many blocks it holds. */
+    val onSaveTemplate: ((Int) -> Unit) -> Unit = {},
+    val onRemoveBlocks: (List<String>) -> Unit = {},
 )
 
 @Composable
@@ -150,6 +161,23 @@ fun TodoContent(state: TodoUiState, actions: TodoActions) {
             val result = snackbar.showSnackbar(message, actionLabel = "Undo", duration = SnackbarDuration.Long)
             if (result == SnackbarResult.ActionPerformed) undo()
         }
+    }
+
+    /** Shows [message] alone. Replaces any snackbar showing. */
+    fun tell(message: String) {
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            snackbar.showSnackbar(message)
+        }
+    }
+
+    /** After copying into the week (HOME-79): how many blocks were placed, with Undo. */
+    fun offerPlaced(ids: List<String>, from: String) {
+        if (ids.isEmpty()) {
+            tell("Nothing to place $from")
+            return
+        }
+        offerUndo("Placed ${ids.size} ${if (ids.size == 1) "block" else "blocks"} $from") { actions.onRemoveBlocks(ids) }
     }
 
     /** Deletes (HOME-23), then offers Undo: deletes are tombstones, so Undo just restores. */
@@ -225,7 +253,15 @@ fun TodoContent(state: TodoUiState, actions: TodoActions) {
                                 }
                             },
                             onOpenTodo = { editingId = it },
+                            onCopyLastWeek = { actions.onCopyLastWeek { ids -> offerPlaced(ids, "from last week") } },
+                            onApplyTemplate = { actions.onApplyTemplate { ids -> offerPlaced(ids, "from your typical week") } },
+                            onSaveTemplate = {
+                                actions.onSaveTemplate { count ->
+                                    tell("Saved as your typical week ($count ${if (count == 1) "block" else "blocks"})")
+                                }
+                            },
                         ),
+                        hasTemplate = state.hasTemplate,
                     )
                 state.isEmpty -> EmptyState(
                     title = "Nothing to do",

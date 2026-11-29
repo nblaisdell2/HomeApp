@@ -453,6 +453,10 @@ class TodoSyncTest {
         override fun observePlanned(): Flow<List<PlannedBlockEntity>> = rows.map { r -> r.values.filter { !it.deleted && !it.template } }
         override fun observeTemplate(): Flow<List<PlannedBlockEntity>> = rows.map { r -> r.values.filter { !it.deleted && it.template } }
         override suspend fun getForTodo(todoId: String) = rows.value.values.filter { !it.deleted && !it.template && it.todoId == todoId }
+        override suspend fun getPlannedBetween(from: LocalDate, to: LocalDate) =
+            rows.value.values.filter { !it.deleted && !it.template && it.date != null && it.date in from..to }
+        override suspend fun getPlanned() = rows.value.values.filter { !it.deleted && !it.template }
+        override suspend fun getTemplate() = rows.value.values.filter { !it.deleted && it.template }
         override suspend fun getById(id: String) = rows.value[id]
         override suspend fun getPending() = rows.value.values.filter { it.pendingSync }
         override suspend fun upsert(block: PlannedBlockEntity) {

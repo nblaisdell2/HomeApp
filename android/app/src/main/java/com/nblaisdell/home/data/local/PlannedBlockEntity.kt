@@ -58,6 +58,16 @@ interface PlannedBlockDao {
     @Query("SELECT * FROM planned_blocks WHERE deleted = 0 AND template = 0 AND todo_id = :todoId")
     suspend fun getForTodo(todoId: String): List<PlannedBlockEntity>
 
+    /** Live plan blocks on days from [from] to [to], inclusive. */
+    @Query("SELECT * FROM planned_blocks WHERE deleted = 0 AND template = 0 AND date BETWEEN :from AND :to")
+    suspend fun getPlannedBetween(from: LocalDate, to: LocalDate): List<PlannedBlockEntity>
+
+    @Query("SELECT * FROM planned_blocks WHERE deleted = 0 AND template = 0")
+    suspend fun getPlanned(): List<PlannedBlockEntity>
+
+    @Query("SELECT * FROM planned_blocks WHERE deleted = 0 AND template = 1")
+    suspend fun getTemplate(): List<PlannedBlockEntity>
+
     @Query("SELECT * FROM planned_blocks WHERE id = :id")
     suspend fun getById(id: String): PlannedBlockEntity?
 
