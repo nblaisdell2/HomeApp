@@ -31,6 +31,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nblaisdell.home.debugtools.DebugTools
 import com.nblaisdell.home.ui.components.HomeScreenScaffold
 import com.nblaisdell.home.ui.components.SectionCard
 import com.nblaisdell.home.ui.theme.HomeTheme
@@ -116,6 +117,7 @@ fun SettingsContent(
                     }
                 }
             }
+            DebugTools.SettingsSection()
         }
     }
 }
