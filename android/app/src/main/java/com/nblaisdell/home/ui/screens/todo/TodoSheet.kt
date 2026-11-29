@@ -43,6 +43,7 @@ import com.nblaisdell.home.data.todo.Enforcement
 import com.nblaisdell.home.data.todo.TodoType
 import com.nblaisdell.home.data.todo.formatMinutes
 import com.nblaisdell.home.ui.theme.HomeTheme
+import java.time.LocalDate
 
 /** Quick picks for the estimate; anything else can be typed. */
 private val ESTIMATES = listOf(15, 30, 45, 60, 90, 120)
@@ -58,7 +59,9 @@ fun TodoSheet(
     onSave: (TodoDraft) -> Unit,
     initial: TodoDraft? = null,
     defaultType: TodoType = TodoType.NEED,
+    today: LocalDate = LocalDate.now(),
     onDelete: (() -> Unit)? = null,
+    onShowHistory: (() -> Unit)? = null,
 ) {
     val editing = initial != null
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -105,7 +108,7 @@ fun TodoSheet(
                 }
             }
 
-            ScheduleFields(form, onChange = { form = it })
+            ScheduleFields(form, today, onChange = { form = it })
 
             SectionLabel("How long")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(HomeTheme.spacing.small)) {
@@ -176,6 +179,9 @@ fun TodoSheet(
                         colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
                     ) { Text("Delete") }
                 }
+                if (onShowHistory != null && form.recurrence != null) {
+                    TextButton(onClick = onShowHistory) { Text("History") }
+                }
                 Spacer(Modifier.weight(1f))
                 TextButton(onClick = onDismiss) { Text("Cancel") }
                 Spacer(Modifier.width(HomeTheme.spacing.small))
@@ -185,13 +191,20 @@ fun TodoSheet(
     }
 }
 
-/** When it's due: a date and an optional time. */
+/**
+ * When it's due: a one-off has an optional date; a recurring to-do's schedule sets its days
+ * (HOME-72). Either can have a time of day.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ScheduleFields(form: TodoDraft, onChange: (TodoDraft) -> Unit) {
+private fun ScheduleFields(form: TodoDraft, today: LocalDate, onChange: (TodoDraft) -> Unit) {
+    SectionLabel("Repeats")
+    RecurrencePicker(form.recurrence, today) { rule ->
+        onChange(form.copy(recurrence = rule, dueDate = if (rule != null) null else form.dueDate))
+    }
     SectionLabel("When")
     FlowRow(horizontalArrangement = Arrangement.spacedBy(HomeTheme.spacing.small)) {
-        DateChip("Due date", form.dueDate, { onChange(form.copy(dueDate = it)) })
+        if (form.recurrence == null) DateChip("Due date", form.dueDate, { onChange(form.copy(dueDate = it)) })
         TimeChip("Time", form.dueTime, { onChange(form.copy(dueTime = it)) })
     }
 }

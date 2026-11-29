@@ -2,7 +2,10 @@ package com.nblaisdell.home.ui.screens.todo
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.material.icons.outlined.SkipNext
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
@@ -75,6 +78,7 @@ fun TodoScreen(viewModel: TodoViewModel = hiltViewModel()) {
             onRestore = viewModel::restore,
             onSetStatus = viewModel::setStatus,
             onRestoreOccurrence = viewModel::restoreOccurrence,
+            historyFor = viewModel::history,
         ),
     )
 }
@@ -88,12 +92,15 @@ data class TodoActions(
     /** Changes an occurrence's status; the callback gets the row it replaced, for Undo. */
     val onSetStatus: (TodoInstance, OccurrenceStatus, (TodoOccurrenceEntity?) -> Unit) -> Unit = { _, _, _ -> },
     val onRestoreOccurrence: (TodoInstance, TodoOccurrenceEntity?) -> Unit = { _, _ -> },
+    /** Done and skipped occurrences of one to-do, newest first (HOME-72). */
+    val historyFor: (todoId: String) -> Flow<List<TodoOccurrenceEntity>> = { emptyFlow() },
 )
 
 @Composable
 fun TodoContent(state: TodoUiState, actions: TodoActions) {
     var adding by rememberSaveable { mutableStateOf(false) }
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
+    var historyId by rememberSaveable { mutableStateOf<String?>(null) }
     val todosById = state.sections.flatMap { it.items }.associate { it.todo.id to it.todo }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -111,6 +118,13 @@ fun TodoContent(state: TodoUiState, actions: TodoActions) {
     fun deleteWithUndo(todo: TodoEntity) {
         actions.onDelete(todo.id)
         offerUndo("Deleted ${todo.title}") { actions.onRestore(todo.id) }
+    }
+
+    /** Swipe on a recurring row (HOME-72): skips this occurrence, with Undo. */
+    fun skipWithUndo(instance: TodoInstance) {
+        actions.onSetStatus(instance, OccurrenceStatus.SKIPPED) { previous ->
+            offerUndo("Skipped ${instance.todo.title}") { actions.onRestoreOccurrence(instance, previous) }
+        }
     }
 
     /** Checkbox (HOME-22): completes, or reopens a finished one, with Undo either way. */
@@ -147,20 +161,27 @@ fun TodoContent(state: TodoUiState, actions: TodoActions) {
                 state,
                 onOpen = { editingId = it.todo.id },
                 onToggleDone = ::toggleDone,
-                onSwipe = { deleteWithUndo(it.todo) },
+                onSwipe = { if (it.recurring) skipWithUndo(it) else deleteWithUndo(it.todo) },
             )
         }
     }
 
-    if (adding) TodoSheet(onDismiss = { adding = false }, onSave = actions.onAdd)
+    if (adding) TodoSheet(onDismiss = { adding = false }, onSave = actions.onAdd, today = state.today)
     val editing = editingId?.let(todosById::get)
     if (editing != null) {
         TodoSheet(
             initial = editing.toDraft(),
             onDismiss = { editingId = null },
             onSave = { actions.onUpdate(editing.id, it) },
+            today = state.today,
             onDelete = { deleteWithUndo(editing) },
+            onShowHistory = { historyId = editing.id },
         )
+    }
+    val historyTodo = historyId?.let(todosById::get)
+    if (historyTodo != null) {
+        val history by remember(historyTodo.id) { actions.historyFor(historyTodo.id) }.collectAsStateWithLifecycle(emptyList())
+        TodoHistorySheet(historyTodo.title, history, state.zone, onDismiss = { historyId = null })
     }
 }
 
@@ -205,8 +226,16 @@ private fun TodoRow(
         state = dismissState,
         modifier = modifier,
         enableDismissFromStartToEnd = false,
+        gesturesEnabled = !instance.isDone,
         onDismiss = { if (it == SwipeToDismissBoxValue.EndToStart) onSwipe() },
-        backgroundContent = { SwipeBackground(Icons.Outlined.Delete) },
+        backgroundContent = {
+            val colors = MaterialTheme.colorScheme
+            if (instance.recurring) {
+                SwipeBackground(Icons.Outlined.SkipNext, "Skip", colors.secondaryContainer, colors.onSecondaryContainer)
+            } else {
+                SwipeBackground(Icons.Outlined.Delete, "Delete", colors.errorContainer, colors.onErrorContainer)
+            }
+        },
     ) {
         ListItem(
             modifier = Modifier
@@ -242,15 +271,17 @@ private fun TodoRow(
 
 /** The colour band revealed under a row while it's swiped. */
 @Composable
-private fun SwipeBackground(icon: ImageVector) {
-    Box(
+private fun SwipeBackground(icon: ImageVector, label: String, container: Color, content: Color) {
+    Row(
         Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.errorContainer)
+            .background(container)
             .padding(horizontal = HomeTheme.spacing.large),
-        contentAlignment = Alignment.CenterEnd,
+        horizontalArrangement = Arrangement.spacedBy(HomeTheme.spacing.small, Alignment.End),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onErrorContainer)
+        Text(label, color = content, style = MaterialTheme.typography.labelLarge)
+        Icon(icon, contentDescription = null, tint = content)
     }
 }
 

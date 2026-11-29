@@ -12,12 +12,14 @@ import com.nblaisdell.home.data.todo.OccurrenceStatus
 import com.nblaisdell.home.data.todo.Today
 import com.nblaisdell.home.data.todo.TodoInstance
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import java.time.ZoneId
 import javax.inject.Inject
 
 data class TodoUiState(
@@ -25,6 +27,7 @@ data class TodoUiState(
     val today: LocalDate = LocalDate.EPOCH,
     val sections: List<TodoSection> = emptyList(),
     val syncStatus: SyncStatus = SyncStatus.Syncing,
+    val zone: ZoneId = ZoneId.systemDefault(),
 ) {
     val isEmpty: Boolean get() = sections.isEmpty()
 }
@@ -45,6 +48,7 @@ class TodoViewModel @Inject constructor(
                 today = date,
                 sections = listSections(todos, occurrences, date, today.zone),
                 syncStatus = status,
+                zone = today.zone,
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TodoUiState())
 
@@ -74,6 +78,8 @@ class TodoViewModel @Inject constructor(
     fun setStatus(instance: TodoInstance, status: OccurrenceStatus, onChanged: (TodoOccurrenceEntity?) -> Unit = {}) {
         viewModelScope.launch { onChanged(repository.setStatus(instance, status)) }
     }
+
+    fun history(todoId: String): Flow<List<TodoOccurrenceEntity>> = repository.history(todoId)
 
     /** Undo for any change to an occurrence. */
     fun restoreOccurrence(instance: TodoInstance, previous: TodoOccurrenceEntity?) {
