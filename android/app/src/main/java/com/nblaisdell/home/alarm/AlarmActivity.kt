@@ -39,7 +39,8 @@ class AlarmActivity : ComponentActivity() {
                     onSilence = { send(EnforcementService.ACTION_SILENCE) },
                     onDismiss = { send(EnforcementService.ACTION_DISMISS) },
                     onEmergencyCall = { send(EnforcementService.ACTION_EMERGENCY) },
-                    onToggleStep = { startService(EnforcementService.toggleStepIntent(this, it)) },
+                    onToggleStep = { todoId, stepId -> startService(EnforcementService.toggleStepIntent(this, todoId, stepId)) },
+                    onComplete = { startService(EnforcementService.completeIntent(this, it)) },
                 )
             }
         }

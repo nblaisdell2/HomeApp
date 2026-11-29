@@ -88,9 +88,13 @@ class AlarmsGroupingTest {
     }
 
     @Test
-    fun `blocking shows its window`() {
+    fun `blocking shows when it's next on, or that it's on now`() {
         val routine = todo("b", "Morning routine", Enforcement.BLOCKING).copy(enforceStart = LocalTime.of(6, 0), enforceEnd = LocalTime.of(9, 0))
-        assertEquals("6:00 AM to 9:00 AM", alarmSections(listOf(routine), emptyList(), now, zone).single().rows.single().whenLabel)
+        // now is 8:00 AM, inside today's window.
+        assertEquals("Blocking now, until 9:00 AM", alarmSections(listOf(routine), emptyList(), now, zone).single().rows.single().whenLabel)
+        val evening = routine.copy(enforceStart = LocalTime.of(18, 0), enforceEnd = LocalTime.of(20, 0))
+        assertEquals("Next: Today 6:00 PM to 8:00 PM", alarmSections(listOf(evening), emptyList(), now, zone).single().rows.single().whenLabel)
+        assertEquals("No window set", alarmSections(listOf(routine.copy(enforceEnd = null)), emptyList(), now, zone).single().rows.single().whenLabel)
     }
 
     @Test

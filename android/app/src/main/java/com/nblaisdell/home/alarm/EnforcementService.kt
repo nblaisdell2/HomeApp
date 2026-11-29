@@ -23,7 +23,7 @@ import androidx.savedstate.SavedStateRegistryOwner
 import com.nblaisdell.home.data.repository.TodoRepository
 import com.nblaisdell.home.data.sync.LiveUpdates
 import com.nblaisdell.home.data.sync.SyncCoordinator
-import com.nblaisdell.home.data.todo.Enforcement
+import com.nblaisdell.home.data.todo.OccurrenceStatus
 import com.nblaisdell.home.di.ApplicationScope
 import com.nblaisdell.home.ui.theme.HomeTheme
 import dagger.hilt.android.AndroidEntryPoint
@@ -33,11 +33,14 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.time.LocalDate
+import java.time.ZoneId
 import javax.inject.Inject
 
 /**
@@ -53,6 +56,10 @@ import javax.inject.Inject
  * - Silence stops the sound at once; Dismiss is refused until the to-do's delay is over.
  * - It watches each alarm's to-do and occurrence in Room, so completing it (here, or synced from
  *   the other device), or a dismiss or silence synced from the other device, takes effect.
+ *
+ * Blocking (HOME-24): while a blocking to-do's window is open, the same takeover shows the open
+ * blocking to-dos, checkable, with no sound but holding audio focus so media stays paused. It
+ * ends when they're all done or their windows close. An alarm takes priority over blocking.
  *
  * Both devices schedule alarms locally, so they ring offline. To keep them in step (HOME-74):
  * - Before ringing, it syncs (at most [CHECK_TIMEOUT_MS]) and stays quiet if the occurrence was
@@ -93,6 +100,10 @@ class EnforcementService : Service(), LifecycleOwner, SavedStateRegistryOwner {
     /** Per alarm key: the job watching its to-do and occurrence. */
     private val watchers = mutableMapOf<String, Job>()
     private var holdingLiveUpdates = false
+
+    /** Follows every blocking to-do while the service runs; [blockTick] makes it re-check the clock. */
+    private var blockWatcher: Job? = null
+    private val blockTick = MutableStateFlow(0)
     private var emergencyPaused = false
     private val endEmergencyPause = Runnable {
         emergencyPaused = false
@@ -123,7 +134,16 @@ class EnforcementService : Service(), LifecycleOwner, SavedStateRegistryOwner {
             ACTION_SILENCE -> silence()
             ACTION_DISMISS -> dismiss()
             ACTION_EMERGENCY -> emergencyCall()
-            ACTION_TOGGLE_STEP -> intent.getStringExtra(EXTRA_STEP_ID)?.let(::toggleStep)
+            ACTION_BLOCK_CHECK -> {
+                startInForeground()
+                scope.launch { checkBlocks() }
+            }
+            ACTION_TOGGLE_STEP -> {
+                val todoId = intent.getStringExtra(EXTRA_TODO_ID)
+                val stepId = intent.getStringExtra(EXTRA_STEP_ID)
+                if (todoId != null && stepId != null) toggleStep(todoId, stepId)
+            }
+            ACTION_COMPLETE -> intent.getStringExtra(EXTRA_TODO_ID)?.let(::complete)
             else -> stopIfIdle()
         }
         return START_NOT_STICKY
@@ -158,10 +178,7 @@ class EnforcementService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         if (state.alarms.any { it.key == alarm.key }) return
         EnforcementState.update { it.copy(alarms = it.alarms + alarm) }
         EnforcementState.log("Ringing ${todo.title} ($date). Dismiss locked for ${delayMillis / 1000} s")
-        if (!holdingLiveUpdates) {
-            liveUpdates.hold()
-            holdingLiveUpdates = true
-        }
+        holdLiveUpdates()
         watch(alarm)
         calls.start()
         refresh()
@@ -171,6 +188,61 @@ class EnforcementService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                 notifyCurrent() // gains its Dismiss action
             }
         }
+    }
+
+    /**
+     * A blocking window opened, or might have (HOME-24). The first time, syncs like an alarm does
+     * (the other device may have completed it) and starts following every blocking to-do;
+     * after that, just re-checks.
+     */
+    private suspend fun checkBlocks() {
+        if (blockWatcher != null) {
+            blockTick.value++
+            return
+        }
+        val checked = withTimeoutOrNull(CHECK_TIMEOUT_MS) { sync.syncNow() }
+        EnforcementState.log("Pre-block sync: ${checked ?: "timed out"}")
+        if (blockWatcher != null) return
+        blockWatcher = scope.launch {
+            combine(todos.todos, todos.occurrences, blockTick) { t, o, _ -> t to o }.collectLatest { (allTodos, rows) ->
+                val now = System.currentTimeMillis()
+                val windows = openBlocks(allTodos, rows, now, ZoneId.systemDefault())
+                val byId = allTodos.associateBy { it.id }
+                val rowsByTodo = rows.groupBy { it.todoId }
+                val blocks = windows.mapNotNull { w ->
+                    val todo = byId[w.todoId] ?: return@mapNotNull null
+                    val row = occurrenceRow(rowsByTodo[w.todoId].orEmpty(), w.date)
+                    EnforcementState.ActiveBlock(todo, w.date, w.endMillis, row?.checkedStepIds.orEmpty().toSet())
+                }
+                val before = state.blocks.map { it.todo.id }
+                EnforcementState.update { it.copy(blocks = blocks) }
+                if (blocks.map { it.todo.id } != before) {
+                    EnforcementState.log("Blocking: ${blocks.joinToString { it.todo.title }.ifEmpty { "nothing" }}")
+                }
+                if (blocks.isEmpty()) {
+                    if (state.active) refresh() else stopIfIdle()
+                    return@collectLatest
+                }
+                holdLiveUpdates()
+                calls.start()
+                refresh()
+                // Re-check when the first open window closes.
+                delay(blocks.minOf { it.endMillis } - now + 500)
+                blockTick.value++
+            }
+        }
+    }
+
+    /** Marks a blocking to-do's occurrence done from the takeover; the watcher then lifts its block. */
+    private fun complete(todoId: String) {
+        val block = state.blocks.firstOrNull { it.todo.id == todoId } ?: return
+        writeAndPush { todos.setStatus(block.instance, OccurrenceStatus.DONE) }
+    }
+
+    private fun holdLiveUpdates() {
+        if (holdingLiveUpdates) return
+        liveUpdates.hold()
+        holdingLiveUpdates = true
     }
 
     /** Follows the alarm's to-do and occurrence: completion, removal or a remote dismiss ends it. */
@@ -219,10 +291,12 @@ class EnforcementService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         writeAndPush { todos.releaseEnforcement(alarm.instance) }
     }
 
-    private fun toggleStep(stepId: String) {
-        val alarm = state.current ?: return
-        // Checking the last step completes the to-do, which ends the alarm through watch().
-        writeAndPush { todos.toggleStep(alarm.instance, stepId) }
+    private fun toggleStep(todoId: String, stepId: String) {
+        val instance = state.alarms.firstOrNull { it.todo.id == todoId }?.instance
+            ?: state.blocks.firstOrNull { it.todo.id == todoId }?.instance
+            ?: return
+        // Checking the last step completes the to-do, which ends its alarm or block.
+        writeAndPush { todos.toggleStep(instance, stepId) }
     }
 
     /**
@@ -294,13 +368,20 @@ class EnforcementService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                 onSilence = { handler.post(::silence) },
                 onDismiss = { handler.post(::dismiss) },
                 onEmergencyCall = { handler.post(::emergencyCall) },
-                onToggleStep = { id -> handler.post { toggleStep(id) } },
+                onToggleStep = { todoId, stepId -> handler.post { toggleStep(todoId, stepId) } },
+                onComplete = { todoId -> handler.post { complete(todoId) } },
             )
         }
     }
 
+    private fun currentNotification() = when {
+        state.current != null -> EnforcementNotifications.alarm(this, state.current, state.alarms.size - 1)
+        state.blocks.isNotEmpty() -> EnforcementNotifications.blocking(this, state.blocks)
+        else -> EnforcementNotifications.alarm(this, null)
+    }
+
     private fun startInForeground() {
-        val notification = EnforcementNotifications.alarm(this, state.current, state.alarms.size - 1)
+        val notification = currentNotification()
         val id = EnforcementNotifications.ALARM_NOTIFICATION_ID
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(id, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED)
@@ -310,11 +391,8 @@ class EnforcementService : Service(), LifecycleOwner, SavedStateRegistryOwner {
     }
 
     private fun notifyCurrent() {
-        val alarm = state.current ?: return
-        notificationManager.notify(
-            EnforcementNotifications.ALARM_NOTIFICATION_ID,
-            EnforcementNotifications.alarm(this, alarm, state.alarms.size - 1),
-        )
+        if (!state.active) return
+        notificationManager.notify(EnforcementNotifications.ALARM_NOTIFICATION_ID, currentNotification())
     }
 
     private fun stopIfIdle() {
@@ -331,6 +409,8 @@ class EnforcementService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         }
         watchers.values.forEach { it.cancel() }
         watchers.clear()
+        blockWatcher?.cancel()
+        blockWatcher = null
         EnforcementState.update { EnforcementState.State() }
         sound.release()
         overlay.hide("alarm over")
@@ -345,6 +425,8 @@ class EnforcementService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         const val ACTION_DISMISS = "com.nblaisdell.home.alarm.DISMISS"
         const val ACTION_EMERGENCY = "com.nblaisdell.home.alarm.EMERGENCY"
         const val ACTION_TOGGLE_STEP = "com.nblaisdell.home.alarm.TOGGLE_STEP"
+        const val ACTION_BLOCK_CHECK = "com.nblaisdell.home.alarm.BLOCK_CHECK"
+        const val ACTION_COMPLETE = "com.nblaisdell.home.alarm.COMPLETE"
         private const val EXTRA_TODO_ID = "todoId"
         private const val EXTRA_DATE = "date"
         private const val EXTRA_STEP_ID = "stepId"
@@ -361,7 +443,11 @@ class EnforcementService : Service(), LifecycleOwner, SavedStateRegistryOwner {
 
         fun intent(context: Context, action: String) = Intent(context, EnforcementService::class.java).setAction(action)
 
-        fun toggleStepIntent(context: Context, stepId: String) =
-            intent(context, ACTION_TOGGLE_STEP).putExtra(EXTRA_STEP_ID, stepId)
+        fun toggleStepIntent(context: Context, todoId: String, stepId: String) =
+            intent(context, ACTION_TOGGLE_STEP).putExtra(EXTRA_TODO_ID, todoId).putExtra(EXTRA_STEP_ID, stepId)
+
+        fun completeIntent(context: Context, todoId: String) = intent(context, ACTION_COMPLETE).putExtra(EXTRA_TODO_ID, todoId)
+
+        fun blockCheckIntent(context: Context) = intent(context, ACTION_BLOCK_CHECK)
     }
 }

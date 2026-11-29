@@ -1,6 +1,7 @@
 package com.nblaisdell.home.ui.screens.alarms
 
 import com.nblaisdell.home.alarm.DEFAULT_DISMISS_DELAY_SECONDS
+import com.nblaisdell.home.alarm.nextBlockWindow
 import com.nblaisdell.home.alarm.nextTrigger
 import com.nblaisdell.home.data.local.TodoEntity
 import com.nblaisdell.home.data.local.TodoOccurrenceEntity
@@ -19,9 +20,9 @@ import java.util.Locale
 
 data class AlarmRow(
     val todo: TodoEntity,
-    /** When it next fires, or null if it never will (a one-off that has passed, or blocking). */
+    /** When it next fires (a block: its next window starts), or null if it never will. */
     val nextMillis: Long?,
-    /** "Next: Tomorrow 7:00 AM", "No upcoming alarm", "6:00 AM to 9:00 AM". */
+    /** "Next: Tomorrow 7:00 AM", "No upcoming alarm", "Blocking now, until 9:00 AM". */
     val whenLabel: String,
     /** How it repeats, the dismiss delay, the checklist. */
     val details: String,
@@ -41,25 +42,31 @@ fun alarmSections(
     val rowsByTodo = occurrences.groupBy { it.todoId }
     val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
 
-    fun whenText(millis: Long): String {
+    fun dayAndTime(millis: Long): String {
         val at = Instant.ofEpochMilli(millis).atZone(zone)
         val day = when (at.toLocalDate()) {
             today -> "Today"
             today.plusDays(1) -> "Tomorrow"
             else -> at.toLocalDate().format(DAY)
         }
-        return "Next: $day ${at.toLocalTime().format(TIME)}"
+        return "$day ${at.toLocalTime().format(TIME)}"
     }
+
+    fun timeOf(millis: Long) = Instant.ofEpochMilli(millis).atZone(zone).toLocalTime().format(TIME)
 
     fun row(todo: TodoEntity): AlarmRow {
         val next = nextTrigger(todo, rowsByTodo[todo.id].orEmpty(), nowMillis, zone)?.atMillis
         val label = when (todo.enforcement) {
             Enforcement.BLOCKING -> {
-                val start = todo.enforceStart
-                val end = todo.enforceEnd
-                if (start != null && end != null) "${start.format(TIME)} to ${end.format(TIME)}" else "No window set"
+                val window = nextBlockWindow(todo, rowsByTodo[todo.id].orEmpty(), nowMillis, zone)
+                when {
+                    todo.enforceStart == null || todo.enforceEnd == null -> "No window set"
+                    window == null -> "No upcoming block"
+                    window.isOpen(nowMillis) -> "Blocking now, until ${timeOf(window.endMillis)}"
+                    else -> "Next: ${dayAndTime(window.startMillis)} to ${timeOf(window.endMillis)}"
+                }
             }
-            else -> next?.let(::whenText) ?: "No upcoming ${todo.enforcement.label.lowercase()}"
+            else -> next?.let { "Next: ${dayAndTime(it)}" } ?: "No upcoming ${todo.enforcement.label.lowercase()}"
         }
         val repeat = todo.recurrence?.describe() ?: todo.dueDate?.let { "Once, ${it.format(DAY)}" } ?: "Once"
         val delay = if (todo.enforcement == Enforcement.ALARM) {
