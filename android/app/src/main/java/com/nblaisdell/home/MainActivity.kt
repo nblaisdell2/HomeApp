@@ -9,6 +9,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.lifecycle.lifecycleScope
 import com.nblaisdell.home.data.repository.DeviceSetupRepository
 import com.nblaisdell.home.data.repository.KeyCheck
+import com.nblaisdell.home.ui.navigation.AppLinks
 import com.nblaisdell.home.ui.navigation.HomeNavHost
 import com.nblaisdell.home.ui.theme.HomeTheme
 import dagger.hilt.android.AndroidEntryPoint
@@ -19,21 +20,27 @@ import javax.inject.Inject
 class MainActivity : ComponentActivity() {
 
     @Inject lateinit var deviceSetup: DeviceSetupRepository
+    @Inject lateinit var appLinks: AppLinks
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
             HomeTheme {
-                HomeNavHost()
+                HomeNavHost(appLinks = appLinks)
             }
         }
-        if (savedInstanceState == null) handleProvisioningIntent(intent)
+        if (savedInstanceState == null) {
+            handleProvisioningIntent(intent)
+            AppLinks.take(intent)?.let(appLinks::open)
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleProvisioningIntent(intent)
+        // A notification opening a place in the app (HOME-36, HOME-80).
+        AppLinks.take(intent)?.let(appLinks::open)
     }
 
     /**

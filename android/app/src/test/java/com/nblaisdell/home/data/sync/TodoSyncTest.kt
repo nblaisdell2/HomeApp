@@ -498,6 +498,7 @@ class TodoSyncTest {
     private class FakeBudgetDao : TimeBudgetDao {
         private val rows = MutableStateFlow<Map<String, TimeBudgetEntity>>(emptyMap())
         override fun observeActive(): Flow<List<TimeBudgetEntity>> = rows.map { r -> r.values.filter { !it.deleted } }
+        override fun observeById(id: String): Flow<TimeBudgetEntity?> = rows.map { it[id] }
         override suspend fun getById(id: String) = rows.value[id]
         override suspend fun getPending() = rows.value.values.filter { it.pendingSync }
         override suspend fun upsert(budget: TimeBudgetEntity) {

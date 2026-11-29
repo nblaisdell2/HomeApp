@@ -4,7 +4,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import kotlinx.coroutines.flow.filterNotNull
 import androidx.compose.ui.Modifier
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavDestination.Companion.hierarchy
@@ -31,9 +33,23 @@ import com.nblaisdell.home.ui.screens.todo.TodoScreen
 fun HomeNavHost(
     modifier: Modifier = Modifier,
     navController: NavHostController = rememberNavController(),
+    appLinks: AppLinks? = null,
 ) {
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
+
+    // A notification asked for a place in the To-Do screen; the screen itself picks the tab.
+    if (appLinks != null) {
+        LaunchedEffect(appLinks) {
+            appLinks.navigation.filterNotNull().collect {
+                navController.navigateToTopLevel(TopLevelDestination.Todo)
+                // Switching to the tab restores its stack, which may have a screen (Available
+                // hours, Alarms) on top of To-Do; close those so the link's place shows.
+                navController.popBackStack<TodoRoute>(inclusive = false)
+                appLinks.navigation.value = null
+            }
+        }
+    }
 
     NavigationSuiteScaffold(
         modifier = modifier,

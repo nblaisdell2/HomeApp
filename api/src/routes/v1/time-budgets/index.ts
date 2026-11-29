@@ -16,11 +16,15 @@ const KEY_PATTERNS: Record<TimeBudgetUpsertBody['scope'], RegExp> = {
   type: /^(need|have|want)$/,
   day_start: /^[1-7]$/,
   day_end: /^[1-7]$/,
+  plan_reminder: /^weekly$/,
 }
 
 /** The key's format depends on the scope. Returns a message, or null when valid. */
 export function budgetProblem(body: TimeBudgetUpsertBody): string | null {
   if (!KEY_PATTERNS[body.scope].test(body.key)) return `Invalid key "${body.key}" for scope ${body.scope}`
+  if (body.scope === 'plan_reminder') {
+    return body.minutes < 10080 ? null : 'The planning reminder is a minute of the week, below 10080'
+  }
   if (body.scope !== 'type' && body.minutes > 1440) return 'A day has at most 1440 minutes'
   return null
 }
