@@ -135,6 +135,9 @@ fun TodoSheet(
                 )
             }
 
+            SectionLabel("Steps")
+            StepsEditor(form.steps, onChange = { form = form.copy(steps = it) })
+
             SectionLabel("Enforcement")
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                 Enforcement.entries.forEachIndexed { index, level ->

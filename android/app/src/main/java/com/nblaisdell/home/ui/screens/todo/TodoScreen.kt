@@ -3,6 +3,12 @@ package com.nblaisdell.home.ui.screens.todo
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material3.IconButton
+import com.nblaisdell.home.data.todo.toggleStep
 import androidx.compose.material.icons.outlined.SkipNext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
@@ -79,6 +85,7 @@ fun TodoScreen(viewModel: TodoViewModel = hiltViewModel()) {
             onSetStatus = viewModel::setStatus,
             onRestoreOccurrence = viewModel::restoreOccurrence,
             historyFor = viewModel::history,
+            onToggleStep = viewModel::toggleStep,
         ),
     )
 }
@@ -94,6 +101,7 @@ data class TodoActions(
     val onRestoreOccurrence: (TodoInstance, TodoOccurrenceEntity?) -> Unit = { _, _ -> },
     /** Done and skipped occurrences of one to-do, newest first (HOME-72). */
     val historyFor: (todoId: String) -> Flow<List<TodoOccurrenceEntity>> = { emptyFlow() },
+    val onToggleStep: (TodoInstance, stepId: String, (TodoOccurrenceEntity?) -> Unit) -> Unit = { _, _, _ -> },
 )
 
 @Composable
@@ -124,6 +132,15 @@ fun TodoContent(state: TodoUiState, actions: TodoActions) {
     fun skipWithUndo(instance: TodoInstance) {
         actions.onSetStatus(instance, OccurrenceStatus.SKIPPED) { previous ->
             offerUndo("Skipped ${instance.todo.title}") { actions.onRestoreOccurrence(instance, previous) }
+        }
+    }
+
+    /** A checklist step (HOME-73). Checking the last one completes the to-do, so that offers Undo. */
+    fun toggleStep(instance: TodoInstance, stepId: String) {
+        val completes = !instance.isDone &&
+            toggleStep(instance.todo.steps, instance.checkedStepIds, stepId, instance.status).status == OccurrenceStatus.DONE
+        actions.onToggleStep(instance, stepId) { previous ->
+            if (completes) offerUndo("Done: ${instance.todo.title}") { actions.onRestoreOccurrence(instance, previous) }
         }
     }
 
@@ -161,6 +178,7 @@ fun TodoContent(state: TodoUiState, actions: TodoActions) {
                 state,
                 onOpen = { editingId = it.todo.id },
                 onToggleDone = ::toggleDone,
+                onToggleStep = ::toggleStep,
                 onSwipe = { if (it.recurring) skipWithUndo(it) else deleteWithUndo(it.todo) },
             )
         }
@@ -190,6 +208,7 @@ private fun TodoList(
     state: TodoUiState,
     onOpen: (TodoInstance) -> Unit,
     onToggleDone: (TodoInstance) -> Unit,
+    onToggleStep: (TodoInstance, String) -> Unit,
     onSwipe: (TodoInstance) -> Unit,
 ) {
     LazyColumn(Modifier.fillMaxSize()) {
@@ -201,6 +220,7 @@ private fun TodoList(
                     state,
                     onClick = { onOpen(instance) },
                     onToggleDone = { onToggleDone(instance) },
+                    onToggleStep = { onToggleStep(instance, it) },
                     onSwipe = { onSwipe(instance) },
                     modifier = Modifier.animateItem(),
                 )
@@ -217,10 +237,13 @@ private fun TodoRow(
     state: TodoUiState,
     onClick: () -> Unit,
     onToggleDone: () -> Unit,
+    onToggleStep: (String) -> Unit,
     onSwipe: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val overdue = instance.isOverdue(state.today)
+    var expanded by rememberSaveable(instance.id) { mutableStateOf(false) }
+    val steps = instance.todo.steps
     val dismissState = rememberSwipeToDismissBoxState()
     SwipeToDismissBox(
         state = dismissState,
@@ -237,35 +260,69 @@ private fun TodoRow(
             }
         },
     ) {
-        ListItem(
-            modifier = Modifier
-                .heightIn(min = 64.dp)
-                .clickable(onClickLabel = "Edit ${instance.todo.title}", onClick = onClick),
-            leadingContent = {
-                Checkbox(
-                    checked = instance.isDone,
-                    onCheckedChange = { onToggleDone() },
-                    modifier = Modifier.semantics {
-                        contentDescription = if (instance.isDone) "Mark ${instance.todo.title} not done" else "Complete ${instance.todo.title}"
-                    },
-                )
-            },
-            headlineContent = {
-                Text(
-                    instance.todo.title,
-                    textDecoration = if (instance.isDone) TextDecoration.LineThrough else null,
-                    color = if (instance.isDone) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified,
-                )
-            },
-            supportingContent = rowDetails(instance, state.today)?.let { details ->
-                {
-                    Text(
-                        details,
-                        color = if (overdue) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
+        Column(Modifier.background(MaterialTheme.colorScheme.surface)) {
+            ListItem(
+                trailingContent = if (steps.isEmpty()) null else {
+                    {
+                        IconButton(onClick = { expanded = !expanded }) {
+                            Icon(
+                                if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                                contentDescription = if (expanded) "Hide steps" else "Show steps",
+                            )
+                        }
+                    }
+                },
+                modifier = Modifier
+                    .heightIn(min = 64.dp)
+                    .clickable(onClickLabel = "Edit ${instance.todo.title}", onClick = onClick),
+                leadingContent = {
+                    Checkbox(
+                        checked = instance.isDone,
+                        onCheckedChange = { onToggleDone() },
+                        modifier = Modifier.semantics {
+                            contentDescription = if (instance.isDone) "Mark ${instance.todo.title} not done" else "Complete ${instance.todo.title}"
+                        },
                     )
+                },
+                headlineContent = {
+                    Text(
+                        instance.todo.title,
+                        textDecoration = if (instance.isDone) TextDecoration.LineThrough else null,
+                        color = if (instance.isDone) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified,
+                    )
+                },
+                supportingContent = rowDetails(instance, state.today)?.let { details ->
+                    {
+                        Text(
+                            details,
+                            color = if (overdue) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                },
+            )
+            if (expanded) {
+                val checked = instance.checkedStepIds
+                steps.forEach { step ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clickable(onClickLabel = "Check ${step.title}") { onToggleStep(step.id) }
+                            .padding(start = HomeTheme.spacing.extraLarge + HomeTheme.spacing.medium, end = HomeTheme.spacing.medium),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(checked = step.id in checked, onCheckedChange = null)
+                        Spacer(Modifier.width(HomeTheme.spacing.small))
+                        Text(
+                            step.title,
+                            style = MaterialTheme.typography.bodyLarge,
+                            textDecoration = if (step.id in checked) TextDecoration.LineThrough else null,
+                        )
+                    }
                 }
-            },
-        )
+                Spacer(Modifier.height(HomeTheme.spacing.small))
+            }
+        }
     }
 }
 

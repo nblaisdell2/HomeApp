@@ -79,6 +79,11 @@ class TodoViewModel @Inject constructor(
         viewModelScope.launch { onChanged(repository.setStatus(instance, status)) }
     }
 
+    /** Checks or unchecks a checklist step (HOME-73); [onChanged] gets the replaced row, for Undo. */
+    fun toggleStep(instance: TodoInstance, stepId: String, onChanged: (TodoOccurrenceEntity?) -> Unit = {}) {
+        viewModelScope.launch { onChanged(repository.toggleStep(instance, stepId)) }
+    }
+
     fun history(todoId: String): Flow<List<TodoOccurrenceEntity>> = repository.history(todoId)
 
     /** Undo for any change to an occurrence. */
