@@ -59,6 +59,7 @@ internal fun TodoEntity.toUpsert() = TodoUpsert(
     estimateMinutes = estimateMinutes,
     enforceStart = enforceStart?.hhmm(),
     enforceEnd = enforceEnd?.hhmm(),
+    dismissDelaySeconds = dismissDelaySeconds,
     recurrence = recurrence?.let {
         TodoRecurrence(
             freq = RecurrenceFrequency.valueOf(it.freq.name.lowercase()),
@@ -85,6 +86,7 @@ internal fun Todo.toEntity() = TodoEntity(
     enforcement = Enforcement.valueOf(enforcement.name.uppercase()),
     enforceStart = enforceStart?.let(LocalTime::parse),
     enforceEnd = enforceEnd?.let(LocalTime::parse),
+    dismissDelaySeconds = dismissDelaySeconds,
     recFreq = recurrence?.freq?.let { Frequency.valueOf(it.name.uppercase()) },
     recInterval = recurrence?.interval,
     recWeekdays = recurrence?.weekdays,
@@ -109,6 +111,8 @@ internal fun TodoOccurrenceEntity.toUpsert() = TodoOccurrenceUpsert(
     completedAt = completedAt?.let(::formatInstant),
     plannedDate = plannedDate?.toString(),
     spentMinutes = spentMinutes,
+    silencedAt = silencedAt?.let(::formatInstant),
+    releasedAt = releasedAt?.let(::formatInstant),
     deleted = deleted,
 )
 
@@ -121,6 +125,8 @@ internal fun TodoOccurrence.toEntity() = TodoOccurrenceEntity(
     plannedDate = plannedDate?.let(LocalDate::parse),
     spentMinutes = spentMinutes,
     checkedStepIds = checkedStepIds.map { it.toString() },
+    silencedAt = silencedAt?.let(::parseInstant),
+    releasedAt = releasedAt?.let(::parseInstant),
     modifiedAt = parseInstant(modifiedAt),
     deleted = deleted,
     serverVersion = version,

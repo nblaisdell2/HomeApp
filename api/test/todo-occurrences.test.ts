@@ -57,6 +57,20 @@ describe('PUT /v1/todo-occurrences/:id', () => {
     expect(undo.occurrence).not.toHaveProperty('completedAt')
   })
 
+  it('round-trips alarm state: silenced, then released, and clears it on a later write', async () => {
+    const id = randomUUID()
+    const todoId = randomUUID()
+    const open = { todoId, occurrenceDate: '2026-11-30', status: 'open', checkedStepIds: [] }
+    const silenced = (await put(id, { ...open, silencedAt: at(1), modifiedAt: at(1) })).json()
+    expect(silenced.occurrence).toMatchObject({ silencedAt: at(1) })
+    expect(silenced.occurrence).not.toHaveProperty('releasedAt')
+    const released = (await put(id, { ...open, silencedAt: at(1), releasedAt: at(3), modifiedAt: at(3) })).json()
+    expect(released.occurrence).toMatchObject({ silencedAt: at(1), releasedAt: at(3) })
+    const cleared = (await put(id, { ...open, modifiedAt: at(5) })).json()
+    expect(cleared.occurrence).not.toHaveProperty('silencedAt')
+    expect(cleared.occurrence).not.toHaveProperty('releasedAt')
+  })
+
   it('stores a plan move for a one-off (no occurrence date)', async () => {
     const res = (
       await put(randomUUID(), { todoId: randomUUID(), status: 'open', plannedDate: '2026-12-02', checkedStepIds: [], modifiedAt: at(0) })
@@ -71,6 +85,7 @@ describe('PUT /v1/todo-occurrences/:id', () => {
     expect((await put(randomUUID(), { ...ok, status: 'done' })).statusCode).toBe(400) // no completedAt
     expect((await put(randomUUID(), { ...ok, checkedStepIds: ['x'] })).statusCode).toBe(400)
     expect((await put(randomUUID(), { ...ok, todoId: 'x' })).statusCode).toBe(400)
+    expect((await put(randomUUID(), { ...ok, releasedAt: 'yesterday' })).statusCode).toBe(400)
   })
 })
 

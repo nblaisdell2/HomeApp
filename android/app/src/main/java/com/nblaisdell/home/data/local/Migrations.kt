@@ -85,6 +85,18 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
     }
 }
 
+/**
+ * v3 → v4 (HOME-4): alarm fields. A to-do's dismiss delay, and each occurrence's silenced and
+ * released times. Nullable columns, so existing rows need nothing.
+ */
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `todos` ADD COLUMN `dismiss_delay_seconds` INTEGER")
+        db.execSQL("ALTER TABLE `todo_occurrences` ADD COLUMN `silenced_at` INTEGER")
+        db.execSQL("ALTER TABLE `todo_occurrences` ADD COLUMN `released_at` INTEGER")
+    }
+}
+
 private val TODO_SCHEMA_V3 = listOf(
     "CREATE TABLE IF NOT EXISTS `todos` (`id` TEXT NOT NULL, `title` TEXT NOT NULL, `type` TEXT NOT NULL, `notes` TEXT, `due_date` TEXT, `due_time` TEXT, `estimate_minutes` INTEGER, `enforcement` TEXT NOT NULL, `enforce_start` TEXT, `enforce_end` TEXT, `rec_freq` TEXT, `rec_interval` INTEGER, `rec_weekdays` INTEGER, `rec_month_day` INTEGER, `rec_starts_on` TEXT, `rec_ends_on` TEXT, `rec_carry_over` INTEGER NOT NULL, `weekly_target_minutes` INTEGER, `steps` TEXT NOT NULL, `modified_at` INTEGER NOT NULL, `deleted` INTEGER NOT NULL, `server_version` INTEGER, `pending_sync` INTEGER NOT NULL, PRIMARY KEY(`id`))",
     "CREATE INDEX IF NOT EXISTS `index_todos_pending_sync` ON `todos` (`pending_sync`)",

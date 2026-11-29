@@ -15,6 +15,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -36,13 +37,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import com.nblaisdell.home.alarm.DEFAULT_DISMISS_DELAY_SECONDS
+import com.nblaisdell.home.alarm.EnforcementReadiness
 import com.nblaisdell.home.data.repository.TimeBudgetRepository
 import com.nblaisdell.home.data.repository.TodoDraft
 import com.nblaisdell.home.data.todo.Enforcement
 import com.nblaisdell.home.data.todo.TodoType
 import com.nblaisdell.home.data.todo.formatMinutes
+import com.nblaisdell.home.ui.components.EnforcementPermissions
+import com.nblaisdell.home.ui.components.rememberEnforcementReadiness
 import com.nblaisdell.home.ui.theme.HomeTheme
 import java.time.LocalDate
 
@@ -71,12 +77,20 @@ fun TodoSheet(
     val titleFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { if (!editing) titleFocus.requestFocus() }
 
-    val canSave = form.title.isNotBlank()
+    val enforcementProblem = enforcementProblem(form)
+    val canSave = form.title.isNotBlank() && enforcementProblem == null
+    val readiness = rememberEnforcementReadiness()
+    // After saving an alarm or blocking to-do, ask for whatever this device hasn't granted (HOME-25).
+    var askPermissions by remember { mutableStateOf(false) }
     val save = {
         if (canSave) {
             onSave(form)
-            onDismiss()
+            val needsTakeover = form.enforcement == Enforcement.ALARM || form.enforcement == Enforcement.BLOCKING
+            if (needsTakeover && readiness != null && !readiness.essentialGranted) askPermissions = true else onDismiss()
         }
+    }
+    if (askPermissions && readiness != null) {
+        AlarmPermissionsDialog(readiness, onDone = onDismiss)
     }
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
@@ -166,20 +180,9 @@ fun TodoSheet(
                     ) { Text(level.label) }
                 }
             }
-            if (form.enforcement != Enforcement.NONE) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Active", style = MaterialTheme.typography.bodyMedium)
-                    Spacer(Modifier.width(HomeTheme.spacing.small))
-                    TimeChip("From", form.enforceStart, { form = form.copy(enforceStart = it) })
-                    Spacer(Modifier.width(HomeTheme.spacing.small))
-                    TimeChip("Until", form.enforceEnd, { form = form.copy(enforceEnd = it) })
-                }
-                Text(
-                    if (form.enforceStart == null || form.enforceEnd == null) "Set both times for a window, or leave both empty for all day."
-                    else "Reminders, alarms and blocking arrive with the Alarms feature; this is saved for it.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            EnforcementFields(form, onChange = { form = it })
+            if (enforcementProblem != null) {
+                Text(enforcementProblem, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }
 
             OutlinedTextField(
@@ -210,6 +213,79 @@ fun TodoSheet(
             }
         }
     }
+}
+
+/**
+ * What each enforcement level does, and its settings (HOME-4): an alarm's dismiss delay
+ * (HOME-28), a blocking to-do's window (HOME-24).
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EnforcementFields(form: TodoDraft, onChange: (TodoDraft) -> Unit) {
+    val hint = when (form.enforcement) {
+        Enforcement.NONE -> return
+        Enforcement.REMINDER -> "Sends a notification at the due time."
+        Enforcement.ALARM -> "Rings at the due time and covers the screen until you dismiss it. Silence works at once."
+        Enforcement.BLOCKING -> "Covers the screen with this to-do between these times until it's done."
+    }
+    Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    when (form.enforcement) {
+        Enforcement.ALARM -> {
+            Text("Dismiss unlocks after", style = MaterialTheme.typography.bodyMedium)
+            val selected = form.dismissDelaySeconds ?: DEFAULT_DISMISS_DELAY_SECONDS
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(HomeTheme.spacing.small)) {
+                DISMISS_DELAYS.forEach { (seconds, label) ->
+                    FilterChip(
+                        selected = selected == seconds,
+                        onClick = { onChange(form.copy(dismissDelaySeconds = seconds)) },
+                        label = { Text(label) },
+                    )
+                }
+            }
+        }
+        Enforcement.BLOCKING -> Row(verticalAlignment = Alignment.CenterVertically) {
+            TimeChip("From", form.enforceStart, { onChange(form.copy(enforceStart = it)) })
+            Spacer(Modifier.width(HomeTheme.spacing.small))
+            TimeChip("Until", form.enforceEnd, { onChange(form.copy(enforceEnd = it)) })
+        }
+        else -> Unit
+    }
+}
+
+private val DISMISS_DELAYS = listOf(0 to "Now", 30 to "30 s", 120 to "2 min", 300 to "5 min")
+
+/** Why [draft]'s enforcement level can't be saved as it is, or null if it can. */
+internal fun enforcementProblem(draft: TodoDraft): String? = when (draft.enforcement) {
+    Enforcement.NONE -> null
+    Enforcement.REMINDER, Enforcement.ALARM -> when {
+        draft.dueTime == null -> "Set a time for the ${draft.enforcement.name.lowercase()}."
+        draft.recurrence == null && draft.dueDate == null -> "Set a due date, or make it repeat."
+        else -> null
+    }
+    Enforcement.BLOCKING ->
+        if (draft.enforceStart == null || draft.enforceEnd == null) "Set when blocking starts and ends." else null
+}
+
+/** Shown after saving an alarm or blocking to-do on a device that hasn't granted what it needs. */
+@Composable
+private fun AlarmPermissionsDialog(initial: EnforcementReadiness, onDone: () -> Unit) {
+    val context = LocalContext.current
+    val resumed = rememberEnforcementReadiness() ?: initial
+    var readiness by remember(resumed) { mutableStateOf(resumed) }
+    AlertDialog(
+        onDismissRequest = onDone,
+        title = { Text("Let alarms take over") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(HomeTheme.spacing.small)) {
+                Text(
+                    "So it can't be missed, this device needs a few permissions. You can grant them later in Settings.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                EnforcementPermissions(readiness, onChanged = { readiness = EnforcementReadiness.of(context) })
+            }
+        },
+        confirmButton = { TextButton(onClick = onDone) { Text(if (readiness.essentialGranted) "Done" else "Not now") } },
+    )
 }
 
 /**

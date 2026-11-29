@@ -13,6 +13,8 @@ interface Row {
   planned_date: string | null
   spent_minutes: number | null
   checked_step_ids: string[]
+  silenced_at: Date | null
+  released_at: Date | null
   modified_at: Date
   deleted: boolean
   version: number
@@ -20,7 +22,7 @@ interface Row {
 
 const COLUMNS =
   'id, todo_id, occurrence_date, status, completed_at, planned_date, spent_minutes, checked_step_ids, ' +
-  'modified_at, deleted, version'
+  'silenced_at, released_at, modified_at, deleted, version'
 
 const toOccurrence = (r: Row): TodoOccurrence => ({
   id: r.id,
@@ -31,6 +33,8 @@ const toOccurrence = (r: Row): TodoOccurrence => ({
   ...(r.planned_date != null ? { plannedDate: r.planned_date } : {}),
   ...(r.spent_minutes != null ? { spentMinutes: r.spent_minutes } : {}),
   checkedStepIds: r.checked_step_ids,
+  ...(r.silenced_at != null ? { silencedAt: r.silenced_at.toISOString() } : {}),
+  ...(r.released_at != null ? { releasedAt: r.released_at.toISOString() } : {}),
   modifiedAt: r.modified_at.toISOString(),
   deleted: r.deleted,
   version: r.version,
@@ -58,8 +62,8 @@ export async function upsertOccurrence(
 
   const written = await client.query<Row>(
     `INSERT INTO todo_occurrences (id, todo_id, occurrence_date, status, completed_at, planned_date,
-                                   spent_minutes, checked_step_ids, modified_at, deleted)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+                                   spent_minutes, checked_step_ids, modified_at, deleted, silenced_at, released_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
      ON CONFLICT (id) DO UPDATE
         SET todo_id = EXCLUDED.todo_id,
             occurrence_date = EXCLUDED.occurrence_date,
@@ -68,6 +72,8 @@ export async function upsertOccurrence(
             planned_date = EXCLUDED.planned_date,
             spent_minutes = EXCLUDED.spent_minutes,
             checked_step_ids = EXCLUDED.checked_step_ids,
+            silenced_at = EXCLUDED.silenced_at,
+            released_at = EXCLUDED.released_at,
             modified_at = EXCLUDED.modified_at,
             deleted = EXCLUDED.deleted,
             version = nextval('change_seq')
@@ -84,6 +90,8 @@ export async function upsertOccurrence(
       JSON.stringify(input.checkedStepIds),
       input.modifiedAt,
       input.deleted ?? false,
+      input.silencedAt ?? null,
+      input.releasedAt ?? null,
     ],
   )
   if (written.rows[0]) return { applied: true, occurrence: toOccurrence(written.rows[0]) }

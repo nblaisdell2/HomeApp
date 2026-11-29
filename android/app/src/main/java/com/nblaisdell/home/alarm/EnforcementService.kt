@@ -1,0 +1,324 @@
+package com.nblaisdell.home.alarm
+
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.SystemClock
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.core.app.ServiceCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.savedstate.SavedStateRegistry
+import androidx.savedstate.SavedStateRegistryController
+import androidx.savedstate.SavedStateRegistryOwner
+import com.nblaisdell.home.data.repository.TodoRepository
+import com.nblaisdell.home.data.todo.Enforcement
+import com.nblaisdell.home.di.ApplicationScope
+import com.nblaisdell.home.ui.theme.HomeTheme
+import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+import javax.inject.Inject
+
+/**
+ * The alarm engine (HOME-87): keeps a to-do's alarm going from the moment it fires until it's
+ * dismissed, completed, or ended on the other device.
+ *
+ * - A foreground service of type systemExempted (allowed with USE_EXACT_ALARM).
+ * - Sound on the alarm stream, and audio focus held while any alarm is active ([AlarmSound]).
+ * - A full-screen-intent notification, which opens [AlarmActivity] when the phone is locked or
+ *   the screen is off ([EnforcementNotifications]).
+ * - With "Display over other apps", an overlay above every app while the phone is in use
+ *   ([OverlayWindow]). It steps aside for phone calls ([CallWatcher]) and the emergency dialer.
+ * - Silence stops the sound at once; Dismiss is refused until the to-do's delay is over.
+ * - It watches each alarm's to-do and occurrence in Room, so completing it (here, or synced from
+ *   the other device), or a dismiss or silence synced from the other device, takes effect.
+ *
+ * It's the lifecycle and saved-state owner of the overlay's ComposeView.
+ */
+@AndroidEntryPoint
+class EnforcementService : Service(), LifecycleOwner, SavedStateRegistryOwner {
+
+    @Inject lateinit var todos: TodoRepository
+
+    /**
+     * For writes (silence, dismiss, steps): they must finish even when ending the last alarm
+     * stops this service and cancels [scope].
+     */
+    @Inject @ApplicationScope lateinit var appScope: CoroutineScope
+
+    private val lifecycleRegistry = LifecycleRegistry(this)
+    private val savedStateController = SavedStateRegistryController.create(this)
+    override val lifecycle: Lifecycle get() = lifecycleRegistry
+    override val savedStateRegistry: SavedStateRegistry get() = savedStateController.savedStateRegistry
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val notificationManager by lazy { getSystemService(NotificationManager::class.java) }
+
+    private val sound by lazy { AlarmSound(this, handler) { state.active && !calls.inCall } }
+    private val calls by lazy { CallWatcher(this) { refresh() } }
+    private val overlay by lazy { OverlayWindow(this, this) }
+
+    /** Per alarm key: the job watching its to-do and occurrence. */
+    private val watchers = mutableMapOf<String, Job>()
+    private var emergencyPaused = false
+    private val endEmergencyPause = Runnable {
+        emergencyPaused = false
+        EnforcementState.log("Emergency pause over")
+        refresh()
+    }
+
+    private val state: EnforcementState.State get() = EnforcementState.state.value
+
+    override fun onCreate() {
+        super.onCreate()
+        savedStateController.performAttach()
+        savedStateController.performRestore(null)
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_FIRE -> {
+                // Foreground at once: a service started from the background must do so quickly.
+                startInForeground()
+                val todoId = intent.getStringExtra(EXTRA_TODO_ID)
+                val date = intent.getStringExtra(EXTRA_DATE)?.let(LocalDate::parse)
+                if (todoId != null) scope.launch { fire(todoId, date) } else stopIfIdle()
+            }
+            ACTION_SILENCE -> silence()
+            ACTION_DISMISS -> dismiss()
+            ACTION_EMERGENCY -> emergencyCall()
+            ACTION_TOGGLE_STEP -> intent.getStringExtra(EXTRA_STEP_ID)?.let(::toggleStep)
+            else -> stopIfIdle()
+        }
+        return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        teardown()
+        scope.cancel()
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+        super.onDestroy()
+    }
+
+    /** Starts ringing for one occurrence, unless it no longer needs it (done, dismissed, alarm removed). */
+    private suspend fun fire(todoId: String, date: LocalDate?) {
+        val todo = todos.get(todoId)
+        val row = occurrenceRow(todos.history(todoId).first(), date)
+        if (todo == null || todo.enforcement != Enforcement.ALARM || !needsEnforcement(todo, row)) {
+            EnforcementState.log("Not ringing $todoId/$date: no longer needed")
+            stopIfIdle()
+            return
+        }
+        val delayMillis = (todo.dismissDelaySeconds ?: DEFAULT_DISMISS_DELAY_SECONDS) * 1_000L
+        val alarm = EnforcementState.ActiveAlarm(
+            todo = todo,
+            date = date,
+            checkedStepIds = row?.checkedStepIds.orEmpty().toSet(),
+            dismissAllowedAtElapsed = SystemClock.elapsedRealtime() + delayMillis,
+        )
+        if (state.alarms.any { it.key == alarm.key }) return
+        EnforcementState.update { it.copy(alarms = it.alarms + alarm) }
+        EnforcementState.log("Ringing ${todo.title} ($date). Dismiss locked for ${delayMillis / 1000} s")
+        watch(alarm)
+        calls.start()
+        refresh()
+        if (delayMillis > 0) {
+            scope.launch {
+                delay(delayMillis)
+                notifyCurrent() // gains its Dismiss action
+            }
+        }
+    }
+
+    /** Follows the alarm's to-do and occurrence: completion, removal or a remote dismiss ends it. */
+    private fun watch(alarm: EnforcementState.ActiveAlarm) {
+        watchers[alarm.key] = scope.launch {
+            combine(todos.observe(alarm.todo.id), todos.history(alarm.todo.id)) { todo, rows ->
+                todo to occurrenceRow(rows, alarm.date)
+            }.collect { (todo, row) ->
+                if (todo == null || todo.enforcement != Enforcement.ALARM || !needsEnforcement(todo, row)) {
+                    end(alarm.key, "completed, dismissed or removed")
+                    return@collect
+                }
+                val silencedElsewhere = row?.silencedAt != null
+                EnforcementState.updateAlarm(alarm.key) {
+                    it.copy(
+                        todo = todo,
+                        checkedStepIds = row?.checkedStepIds.orEmpty().toSet(),
+                        silenced = it.silenced || silencedElsewhere,
+                    )
+                }
+                refresh()
+            }
+        }
+    }
+
+    private fun silence() {
+        val alarm = state.current ?: return stopIfIdle()
+        if (alarm.silenced) return
+        EnforcementState.updateAlarm(alarm.key) { it.copy(silenced = true) }
+        EnforcementState.log("Silenced; the alarm screen stays up")
+        refresh()
+        appScope.launch { todos.silenceAlarm(alarm.instance) }
+    }
+
+    private fun dismiss() {
+        val alarm = state.current ?: return stopIfIdle()
+        val remaining = alarm.dismissRemainingMillis()
+        if (remaining > 0) {
+            EnforcementState.log("Dismiss refused: ${(remaining + 999) / 1000} s left")
+            return
+        }
+        end(alarm.key, "dismissed")
+        appScope.launch { todos.releaseEnforcement(alarm.instance) }
+    }
+
+    private fun toggleStep(stepId: String) {
+        val alarm = state.current ?: return
+        // Checking the last step completes the to-do, which ends the alarm through watch().
+        appScope.launch { todos.toggleStep(alarm.instance, stepId) }
+    }
+
+    /** Opens the dialer, then steps aside for a while (longer if a call starts). */
+    private fun emergencyCall() {
+        if (!state.active) return
+        EnforcementState.log("Emergency call: opening the dialer")
+        // Start the dialer while the overlay is still visible: a visible window is what allows a
+        // background service to start an activity.
+        runCatching { startActivity(Intent(Intent.ACTION_DIAL).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            .onFailure { EnforcementState.log("Couldn't open the dialer: ${it.message}") }
+        emergencyPaused = true
+        handler.removeCallbacks(endEmergencyPause)
+        handler.postDelayed(endEmergencyPause, EMERGENCY_PAUSE_MILLIS)
+        refresh()
+    }
+
+    /** Removes one alarm; the last one stops the service. */
+    private fun end(key: String, reason: String) {
+        if (state.alarms.none { it.key == key }) return
+        watchers.remove(key)?.cancel()
+        EnforcementState.update { s -> s.copy(alarms = s.alarms.filterNot { it.key == key }) }
+        EnforcementState.log("Alarm $key over ($reason)")
+        if (state.active) refresh() else stopIfIdle()
+    }
+
+    /** Shows or hides the takeover and sound for the current alarms and call / emergency state. */
+    private fun refresh() {
+        if (!state.active) return
+        val pausedFor = when {
+            calls.inCall -> "phone call"
+            emergencyPaused -> "emergency dial"
+            else -> null
+        }
+        if (pausedFor == null) {
+            // Overlay first: preparing the sound takes about a second.
+            val shown = overlay.show { OverlayContent() }
+            sound.takeFocus()
+            if (state.ringing) sound.start() else sound.stop()
+            EnforcementState.update { it.copy(overlayShown = shown, pausedReason = null) }
+        } else {
+            sound.stop()
+            overlay.hide("paused for $pausedFor")
+            // Keep focus through the emergency pause; a call takes it anyway.
+            if (!calls.inCall) sound.takeFocus()
+            EnforcementState.update { it.copy(overlayShown = false, pausedReason = pausedFor) }
+        }
+        notifyCurrent()
+    }
+
+    @Composable
+    private fun OverlayContent() {
+        HomeTheme {
+            val s by EnforcementState.state.collectAsState()
+            EnforcementScreen(
+                state = s,
+                // Posted, so the overlay isn't removed from inside its own click handler.
+                onSilence = { handler.post(::silence) },
+                onDismiss = { handler.post(::dismiss) },
+                onEmergencyCall = { handler.post(::emergencyCall) },
+                onToggleStep = { id -> handler.post { toggleStep(id) } },
+            )
+        }
+    }
+
+    private fun startInForeground() {
+        val notification = EnforcementNotifications.alarm(this, state.current, state.alarms.size - 1)
+        val id = EnforcementNotifications.ALARM_NOTIFICATION_ID
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startForeground(id, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED)
+        } else {
+            startForeground(id, notification)
+        }
+    }
+
+    private fun notifyCurrent() {
+        val alarm = state.current ?: return
+        notificationManager.notify(
+            EnforcementNotifications.ALARM_NOTIFICATION_ID,
+            EnforcementNotifications.alarm(this, alarm, state.alarms.size - 1),
+        )
+    }
+
+    private fun stopIfIdle() {
+        if (state.active) return
+        teardown()
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    private fun teardown() {
+        watchers.values.forEach { it.cancel() }
+        watchers.clear()
+        EnforcementState.update { EnforcementState.State() }
+        sound.release()
+        overlay.hide("alarm over")
+        calls.stop()
+        handler.removeCallbacksAndMessages(null)
+        emergencyPaused = false
+    }
+
+    companion object {
+        const val ACTION_FIRE = "com.nblaisdell.home.alarm.FIRE"
+        const val ACTION_SILENCE = "com.nblaisdell.home.alarm.SILENCE"
+        const val ACTION_DISMISS = "com.nblaisdell.home.alarm.DISMISS"
+        const val ACTION_EMERGENCY = "com.nblaisdell.home.alarm.EMERGENCY"
+        const val ACTION_TOGGLE_STEP = "com.nblaisdell.home.alarm.TOGGLE_STEP"
+        private const val EXTRA_TODO_ID = "todoId"
+        private const val EXTRA_DATE = "date"
+        private const val EXTRA_STEP_ID = "stepId"
+        private const val EMERGENCY_PAUSE_MILLIS = 60_000L
+
+        fun fireIntent(context: Context, todoId: String, date: LocalDate?) =
+            Intent(context, EnforcementService::class.java)
+                .setAction(ACTION_FIRE)
+                .putExtra(EXTRA_TODO_ID, todoId)
+                .putExtra(EXTRA_DATE, date?.toString())
+
+        fun intent(context: Context, action: String) = Intent(context, EnforcementService::class.java).setAction(action)
+
+        fun toggleStepIntent(context: Context, stepId: String) =
+            intent(context, ACTION_TOGGLE_STEP).putExtra(EXTRA_STEP_ID, stepId)
+    }
+}

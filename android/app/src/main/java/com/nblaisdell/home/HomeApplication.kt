@@ -7,6 +7,7 @@ import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
+import com.nblaisdell.home.alarm.AlarmScheduler
 import com.nblaisdell.home.data.sync.LiveUpdates
 import com.nblaisdell.home.data.sync.SyncScheduler
 import com.nblaisdell.home.ui.quickadd.QuickAddActivity
@@ -28,6 +29,7 @@ class HomeApplication : Application(), Configuration.Provider {
     @Inject lateinit var syncScheduler: SyncScheduler
     @Inject lateinit var liveUpdates: LiveUpdates
     @Inject lateinit var widgetUpdater: ShoppingWidgetUpdater
+    @Inject lateinit var alarmScheduler: AlarmScheduler
 
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder()
@@ -39,6 +41,7 @@ class HomeApplication : Application(), Configuration.Provider {
         syncScheduler.schedulePeriodicSync()
         liveUpdates.start()
         widgetUpdater.start()
+        alarmScheduler.start()
         addQuickAddShortcut()
     }
 

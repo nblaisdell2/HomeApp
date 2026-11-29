@@ -6,6 +6,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -85,6 +86,35 @@ class MigrationTest {
         db.query("SELECT COUNT(*) FROM todos").use { c ->
             c.moveToFirst()
             assertEquals(1, c.getInt(0))
+        }
+        db.close()
+    }
+
+    @Test
+    fun migrate3To4_addsAlarmFieldsAndKeepsTodos() {
+        helper.createDatabase(DB, 3).use { db ->
+            db.execSQL(
+                """INSERT INTO todos (id, title, type, enforcement, rec_carry_over, steps, modified_at, deleted, pending_sync)
+                   VALUES ('t', 'Wake up', 'NEED', 'ALARM', 0, '[]', 1, 0, 0)""",
+            )
+            db.execSQL(
+                """INSERT INTO todo_occurrences (id, todo_id, status, checked_step_ids, modified_at, deleted, pending_sync)
+                   VALUES ('o', 't', 'OPEN', '[]', 1, 0, 0)""",
+            )
+        }
+
+        val db = helper.runMigrationsAndValidate(DB, 4, true, MIGRATION_3_4)
+
+        db.query("SELECT title, enforcement, dismiss_delay_seconds FROM todos WHERE id = 't'").use { c ->
+            c.moveToFirst()
+            assertEquals("Wake up", c.getString(0))
+            assertEquals("ALARM", c.getString(1))
+            assertTrue(c.isNull(2))
+        }
+        db.query("SELECT silenced_at, released_at FROM todo_occurrences WHERE id = 'o'").use { c ->
+            c.moveToFirst()
+            assertTrue(c.isNull(0))
+            assertTrue(c.isNull(1))
         }
         db.close()
     }

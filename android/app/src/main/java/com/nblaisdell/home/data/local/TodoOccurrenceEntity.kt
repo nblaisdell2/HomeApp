@@ -30,6 +30,13 @@ data class TodoOccurrenceEntity(
     /** The estimate when it was completed; counts toward weekly targets. */
     @ColumnInfo(name = "spent_minutes") val spentMinutes: Int? = null,
     @ColumnInfo(name = "checked_step_ids") val checkedStepIds: List<String> = emptyList(),
+    /** When its alarm was silenced (HOME-27); synced so the other device goes quiet too. */
+    @ColumnInfo(name = "silenced_at") val silencedAt: Long? = null,
+    /**
+     * When its alarm or block ended (dismissed, or overridden): it never rings or blocks again,
+     * here or on the other device (HOME-74).
+     */
+    @ColumnInfo(name = "released_at") val releasedAt: Long? = null,
     @ColumnInfo(name = "modified_at") val modifiedAt: Long,
     val deleted: Boolean = false,
     @ColumnInfo(name = "server_version") val serverVersion: Long? = null,

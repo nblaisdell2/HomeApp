@@ -72,6 +72,9 @@ const todoFields = {
   enforcement: ref(EnforcementLevel),
   enforceStart: Type.Optional(localTime('Start of the enforcement window')),
   enforceEnd: Type.Optional(localTime('End of the enforcement window; before start means it crosses midnight')),
+  dismissDelaySeconds: Type.Optional(
+    Type.Integer({ minimum: 0, maximum: 3600, description: 'Alarms only: how long Dismiss stays locked after firing' }),
+  ),
   recurrence: Type.Optional(ref(TodoRecurrence)),
   weeklyTargetMinutes: Type.Optional(
     Type.Integer({ minimum: 1, maximum: 10080, description: 'Recurring only: weekly time target, in minutes' }),
@@ -112,6 +115,10 @@ const occurrenceFields = {
   plannedDate: Type.Optional(localDate('Day it was planned for, when moved off its scheduled day')),
   spentMinutes: Type.Optional(minutes('Time counted toward targets, set when completed', 0)),
   checkedStepIds: Type.Array(Type.String({ format: 'uuid' }), { maxItems: 50 }),
+  silencedAt: Type.Optional(Type.String({ format: 'date-time', description: 'When its alarm was silenced' })),
+  releasedAt: Type.Optional(
+    Type.String({ format: 'date-time', description: 'When its alarm or block ended (dismissed or overridden)' }),
+  ),
 }
 
 export const TodoOccurrence = Type.Object(
