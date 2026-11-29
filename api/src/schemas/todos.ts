@@ -19,9 +19,10 @@ export const RecurrenceFrequency = NamedEnum('RecurrenceFrequency', ['daily', 'w
 export const OccurrenceStatus = NamedEnum('OccurrenceStatus', ['open', 'done', 'skipped'], 'State of one occurrence')
 export const TimeBudgetScope = NamedEnum(
   'TimeBudgetScope',
-  ['weekday', 'date', 'type'],
+  ['weekday', 'date', 'type', 'day_start', 'day_end'],
   'weekday: hours available on an ISO weekday (key 1-7); date: override for one day (key YYYY-MM-DD); ' +
-    'type: weekly target for a to-do type (key need|have|want)',
+    'type: weekly target for a to-do type (key need|have|want); ' +
+    'day_start / day_end: where the week grid shows that ISO weekday starting and ending, in minutes from midnight (key 1-7)',
 )
 
 /** Local wall-clock time, e.g. 06:30. */
@@ -262,6 +263,46 @@ export const EnforcementPauseChanges = Type.Object(
   { $id: 'EnforcementPauseChanges' },
 )
 
+const blockFields = {
+  todoId: Type.String({ format: 'uuid' }),
+  occurrenceDate: Type.Optional(
+    Type.String({ format: 'date', description: 'The occurrence it plans (absent for a one-off, whose occurrence has no date)' }),
+  ),
+  template: Type.Boolean({ description: 'True: part of the saved typical week (has weekday). False: a plan for a date' }),
+  date: Type.Optional(Type.String({ format: 'date', description: 'The day it is planned on (plan rows only)' })),
+  weekday: Type.Optional(Type.Integer({ minimum: 1, maximum: 7, description: 'ISO weekday (template rows only)' })),
+  startMinute: Type.Integer({ minimum: 0, maximum: 1439, description: 'Start, in minutes from local midnight' }),
+  minutes: Type.Integer({ minimum: 5, maximum: 1440, description: 'Length; a block ends by midnight' }),
+}
+
+export const PlannedBlock = Type.Object(
+  {
+    id: Type.String({ format: 'uuid', description: 'Client-generated UUID' }),
+    ...blockFields,
+    modifiedAt: modifiedAt('When the block was last changed on a device; used for last-write-wins'),
+    deleted: Type.Boolean({ description: 'Tombstone: true once the block is removed from the plan' }),
+    version: version(),
+  },
+  { $id: 'PlannedBlock' },
+)
+export type PlannedBlock = Static<typeof PlannedBlock>
+
+export const PlannedBlockUpsert = Type.Object(
+  { ...blockFields, modifiedAt: modifiedAt(), deleted: Type.Optional(Type.Boolean({ default: false })) },
+  { $id: 'PlannedBlockUpsert' },
+)
+export type PlannedBlockUpsert = Static<typeof PlannedBlockUpsert>
+
+export const PlannedBlockUpsertResult = Type.Object(
+  { applied: applied(), block: ref(PlannedBlock) },
+  { $id: 'PlannedBlockUpsertResult' },
+)
+
+export const PlannedBlockChanges = Type.Object(
+  { blocks: Type.Array(ref(PlannedBlock)), cursor: cursor(), hasMore: hasMore() },
+  { $id: 'PlannedBlockChanges' },
+)
+
 /** Every schema in this file, in an order where each one's $refs are registered before it. */
 export const todoSchemas = [
   TodoType,
@@ -292,4 +333,8 @@ export const todoSchemas = [
   EnforcementPauseUpsert,
   EnforcementPauseUpsertResult,
   EnforcementPauseChanges,
+  PlannedBlock,
+  PlannedBlockUpsert,
+  PlannedBlockUpsertResult,
+  PlannedBlockChanges,
 ]

@@ -87,6 +87,7 @@ describe('GET /v1/events', () => {
         reason: 'Vacation',
       },
     ],
+    ['planned_block', 'planned-blocks', { todoId: randomUUID(), template: false, date: '2026-12-01', startMinute: 1140, minutes: 60 }],
   ])('publishes a %s change', async (entity, path, body) => {
     const res = await fetch(`${baseUrl}/v1/events`, { headers })
     const id = randomUUID()

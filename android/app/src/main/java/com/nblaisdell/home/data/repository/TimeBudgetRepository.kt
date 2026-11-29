@@ -31,6 +31,15 @@ class TimeBudgetRepository @Inject constructor(
     suspend fun setDate(date: LocalDate, minutes: Int?) = set(BudgetScope.DATE, date.toString(), minutes)
     suspend fun setTypeTarget(type: TodoType, minutes: Int?) = set(BudgetScope.TYPE, type.name.lowercase(), minutes)
 
+    /**
+     * Where the week grid shows [day] starting and ending (HOME-5), in minutes from midnight;
+     * null clears it back to the default window.
+     */
+    suspend fun setDayWindow(day: DayOfWeek, window: IntRange?) {
+        set(BudgetScope.DAY_START, day.value.toString(), window?.first)
+        set(BudgetScope.DAY_END, day.value.toString(), window?.last)
+    }
+
     /** Sets a budget, or removes it when [minutes] is null. */
     private suspend fun set(scope: BudgetScope, key: String, minutes: Int?) {
         val id = TodoIds.timeBudget(scope, key)

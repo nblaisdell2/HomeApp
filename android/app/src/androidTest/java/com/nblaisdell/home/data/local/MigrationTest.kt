@@ -173,6 +173,35 @@ class MigrationTest {
         db.close()
     }
 
+    @Test
+    fun migrate6To7_addsPlannedBlocksAndKeepsPauses() {
+        helper.createDatabase(DB, 6).use { db ->
+            db.execSQL(
+                """INSERT INTO enforcement_pauses (id, starts_at, ends_at, include_reminders, reason, modified_at, deleted, pending_sync)
+                   VALUES ('p', 1, 2, 1, 'Vacation', 1, 0, 0)""",
+            )
+        }
+
+        val db = helper.runMigrationsAndValidate(DB, 7, true, MIGRATION_6_7)
+
+        db.query("SELECT reason FROM enforcement_pauses WHERE id = 'p'").use { c ->
+            c.moveToFirst()
+            assertEquals("Vacation", c.getString(0))
+        }
+        db.execSQL(
+            """INSERT INTO planned_blocks (id, todo_id, occurrence_date, template, date, weekday, start_minute, minutes,
+                                           modified_at, deleted, pending_sync)
+               VALUES ('b', 't', '2026-12-01', 0, '2026-12-01', NULL, 1140, 60, 1, 0, 1)""",
+        )
+        db.query("SELECT date, start_minute, minutes FROM planned_blocks").use { c ->
+            c.moveToFirst()
+            assertEquals("2026-12-01", c.getString(0))
+            assertEquals(1140, c.getInt(1))
+            assertEquals(60, c.getInt(2))
+        }
+        db.close()
+    }
+
     private companion object {
         const val DB = "migration-test.db"
     }

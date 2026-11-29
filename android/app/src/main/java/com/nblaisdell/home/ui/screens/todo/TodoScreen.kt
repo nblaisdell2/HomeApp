@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDecoration
+import com.nblaisdell.home.data.local.PlannedBlockEntity
 import com.nblaisdell.home.data.local.TodoOccurrenceEntity
 import com.nblaisdell.home.data.todo.OccurrenceStatus
 import kotlinx.coroutines.launch
@@ -98,6 +99,14 @@ fun TodoScreen(onOpenHours: () -> Unit = {}, onOpenAlarms: () -> Unit = {}, view
                 onSetDayMinutes = viewModel::setDayMinutes,
                 onOpenHours = onOpenHours,
             ),
+            week = WeekActions(
+                onSelectWeek = viewModel::selectWeek,
+                onPlace = viewModel::placeBlock,
+                onUpdate = viewModel::updateBlock,
+                onOpenHours = onOpenHours,
+            ),
+            onRemoveBlock = viewModel::removeBlock,
+            onRestoreBlock = viewModel::restoreBlock,
         ),
     )
 }
@@ -118,6 +127,11 @@ data class TodoActions(
     /** Opens the Alarms screen (HOME-30). */
     val onOpenAlarms: () -> Unit = {},
     val plan: PlanActions = PlanActions(),
+    /** The Week tab (HOME-5). Removing a block and opening a to-do are wired up by [TodoContent]. */
+    val week: WeekActions = WeekActions(),
+    /** Takes a block off the plan; the callback gets it, for Undo. */
+    val onRemoveBlock: (blockId: String, (PlannedBlockEntity?) -> Unit) -> Unit = { _, _ -> },
+    val onRestoreBlock: (blockId: String) -> Unit = {},
 )
 
 @Composable
@@ -190,11 +204,29 @@ fun TodoContent(state: TodoUiState, actions: TodoActions) {
             PrimaryTabRow(selectedTabIndex = state.tab.ordinal) {
                 Tab(selected = state.tab == TodoTab.LIST, onClick = { actions.onSelectTab(TodoTab.LIST) }, text = { Text("List") })
                 Tab(selected = state.tab == TodoTab.PLAN, onClick = { actions.onSelectTab(TodoTab.PLAN) }, text = { Text("Plan") })
+                Tab(selected = state.tab == TodoTab.WEEK, onClick = { actions.onSelectTab(TodoTab.WEEK) }, text = { Text("Week") })
             }
             when {
                 state.loading -> LoadingState()
                 state.tab == TodoTab.PLAN && state.plan != null ->
                     PlanTab(state.today, state.planDay, state.plan, state.budgets, actions.plan)
+                state.tab == TodoTab.WEEK && state.week != null ->
+                    WeekTab(
+                        today = state.today,
+                        zone = state.zone,
+                        weekStart = state.weekStart,
+                        grid = state.week,
+                        actions = actions.week.copy(
+                            onRemove = { block ->
+                                actions.onRemoveBlock(block.block.id) { removed ->
+                                    if (removed != null) {
+                                        offerUndo("Removed ${block.todo.title} from the plan") { actions.onRestoreBlock(removed.id) }
+                                    }
+                                }
+                            },
+                            onOpenTodo = { editingId = it },
+                        ),
+                    )
                 state.isEmpty -> EmptyState(
                     title = "Nothing to do",
                     message = "To-dos added here show up on your other device too.",

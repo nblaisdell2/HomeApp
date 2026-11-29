@@ -14,6 +14,8 @@ const KEY_PATTERNS: Record<TimeBudgetUpsertBody['scope'], RegExp> = {
   weekday: /^[1-7]$/,
   date: /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/,
   type: /^(need|have|want)$/,
+  day_start: /^[1-7]$/,
+  day_end: /^[1-7]$/,
 }
 
 /** The key's format depends on the scope. Returns a message, or null when valid. */

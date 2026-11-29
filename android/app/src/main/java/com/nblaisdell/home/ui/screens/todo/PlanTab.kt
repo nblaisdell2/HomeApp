@@ -190,7 +190,7 @@ private fun RangePicker(today: LocalDate, day: LocalDate?, onSelectDay: (LocalDa
 
 /** The Evercent-style summary: what's left of the hours available, and the bar. */
 @Composable
-private fun BudgetCard(title: String, plan: Plan, onOpenHours: () -> Unit, onEditDayHours: (() -> Unit)?) {
+internal fun BudgetCard(title: String, plan: Plan, onOpenHours: () -> Unit, onEditDayHours: (() -> Unit)?) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(HomeTheme.spacing.medium), verticalArrangement = Arrangement.spacedBy(HomeTheme.spacing.small)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
@@ -249,7 +249,7 @@ private fun BudgetCard(title: String, plan: Plan, onOpenHours: () -> Unit, onEdi
  * is solid; time still planned this week is lighter and doesn't count until it's done.
  */
 @Composable
-private fun TargetsCard(plan: Plan) {
+internal fun TargetsCard(plan: Plan) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(HomeTheme.spacing.medium), verticalArrangement = Arrangement.spacedBy(HomeTheme.spacing.medium)) {
             Text("Weekly targets", style = MaterialTheme.typography.titleMedium)

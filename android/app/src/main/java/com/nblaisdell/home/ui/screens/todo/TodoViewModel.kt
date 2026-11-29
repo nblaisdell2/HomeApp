@@ -3,9 +3,11 @@ package com.nblaisdell.home.ui.screens.todo
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.nblaisdell.home.data.local.PlannedBlockEntity
 import com.nblaisdell.home.data.local.TimeBudgetEntity
 import com.nblaisdell.home.data.local.TodoEntity
 import com.nblaisdell.home.data.local.TodoOccurrenceEntity
+import com.nblaisdell.home.data.repository.PlanRepository
 import com.nblaisdell.home.data.repository.TimeBudgetRepository
 import com.nblaisdell.home.data.todo.Plan
 import com.nblaisdell.home.data.todo.planFor
@@ -17,11 +19,17 @@ import com.nblaisdell.home.data.sync.SyncStatusTracker
 import com.nblaisdell.home.data.todo.OccurrenceStatus
 import com.nblaisdell.home.data.todo.Today
 import com.nblaisdell.home.data.todo.TodoInstance
+import com.nblaisdell.home.data.todo.WeekGrid
+import com.nblaisdell.home.data.todo.startOfWeek
+import com.nblaisdell.home.data.todo.weekGrid
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -39,17 +47,23 @@ data class TodoUiState(
     val planDay: LocalDate? = null,
     val plan: Plan? = null,
     val budgets: List<TimeBudgetEntity> = emptyList(),
+    /** The Week tab's Monday (HOME-5). */
+    val weekStart: LocalDate = LocalDate.EPOCH,
+    /** The Week tab's grid, only built while that tab shows. */
+    val week: WeekGrid? = null,
 ) {
     val isEmpty: Boolean get() = sections.isEmpty()
 }
 
-enum class TodoTab { LIST, PLAN }
+enum class TodoTab { LIST, PLAN, WEEK }
 
 /** The To-Do screen (HOME-3). */
+@OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class TodoViewModel @Inject constructor(
     private val repository: TodoRepository,
     private val budgetRepository: TimeBudgetRepository,
+    private val planRepository: PlanRepository,
     private val today: Today,
     private val savedState: SavedStateHandle,
     tracker: SyncStatusTracker,
@@ -60,13 +74,20 @@ class TodoViewModel @Inject constructor(
     /** The plan's selected day as text ("" = this week, unset = today), so it survives process death. */
     private val planDay = savedState.getStateFlow<String?>(KEY_DAY, null)
 
+    /** The Week tab's Monday as text (unset = this week). */
+    private val weekText = savedState.getStateFlow<String?>(KEY_WEEK, null)
+
     private val data = combine(repository.todos, repository.occurrences, budgetRepository.budgets, today.date, tracker.status) {
             todos, occurrences, budgets, date, status ->
         Snapshot(todos, occurrences, budgets, date, status)
     }
 
+    private val weekStart = combine(weekText, today.date) { text, date -> text?.let(LocalDate::parse) ?: date.startOfWeek() }
+
+    private val weekBlocks = weekStart.flatMapLatest { monday -> planRepository.week(monday).map { monday to it } }
+
     val uiState: StateFlow<TodoUiState> =
-        combine(data, tab, planDay) { d, tabName, dayText ->
+        combine(data, tab, planDay, weekBlocks) { d, tabName, dayText, (monday, blocks) ->
             val day = when (dayText) {
                 null -> d.date
                 "" -> null
@@ -85,6 +106,10 @@ class TodoViewModel @Inject constructor(
                     planFor(day?.let(::listOf) ?: weekOf(d.date), d.date, d.todos, d.occurrences, d.budgets, today.zone)
                 } else null,
                 budgets = d.budgets,
+                weekStart = monday,
+                week = if (selectedTab == TodoTab.WEEK) {
+                    weekGrid(weekOf(monday), d.date, d.todos, d.occurrences, blocks, d.budgets, today.zone)
+                } else null,
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TodoUiState())
 
@@ -95,6 +120,30 @@ class TodoViewModel @Inject constructor(
     /** Shows one day of the plan, or the week when null. */
     fun selectPlanDay(day: LocalDate?) {
         savedState[KEY_DAY] = day?.toString() ?: ""
+    }
+
+    /** Shows the week containing [date] on the Week tab. */
+    fun selectWeek(date: LocalDate) {
+        savedState[KEY_WEEK] = date.startOfWeek().toString()
+    }
+
+    /** Places an occurrence on the week grid (HOME-33). */
+    fun placeBlock(instance: TodoInstance, date: LocalDate, startMinute: Int, minutes: Int) {
+        viewModelScope.launch { planRepository.place(instance, date, startMinute, minutes) }
+    }
+
+    /** Moves or resizes a block (HOME-34). */
+    fun updateBlock(id: String, date: LocalDate, startMinute: Int, minutes: Int) {
+        viewModelScope.launch { planRepository.update(id, date, startMinute, minutes) }
+    }
+
+    /** Takes a block off the plan (HOME-35); [onRemoved] gets it, so the screen can offer Undo. */
+    fun removeBlock(id: String, onRemoved: (PlannedBlockEntity?) -> Unit = {}) {
+        viewModelScope.launch { onRemoved(planRepository.remove(id)) }
+    }
+
+    fun restoreBlock(id: String) {
+        viewModelScope.launch { planRepository.restore(id) }
     }
 
     /** Plans an occurrence for [day] (HOME-78), or back on its own day when null. */
@@ -157,5 +206,6 @@ class TodoViewModel @Inject constructor(
     private companion object {
         const val KEY_TAB = "tab"
         const val KEY_DAY = "planDay"
+        const val KEY_WEEK = "weekStart"
     }
 }
