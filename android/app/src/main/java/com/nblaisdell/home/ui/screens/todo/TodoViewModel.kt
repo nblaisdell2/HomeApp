@@ -3,6 +3,7 @@ package com.nblaisdell.home.ui.screens.todo
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.nblaisdell.home.data.repository.TodoDraft
 import com.nblaisdell.home.data.repository.TodoRepository
 import com.nblaisdell.home.data.sync.SyncStatus
 import com.nblaisdell.home.data.sync.SyncStatusTracker
@@ -12,6 +13,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import javax.inject.Inject
 
@@ -42,4 +44,9 @@ class TodoViewModel @Inject constructor(
                 syncStatus = status,
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TodoUiState())
+
+    fun add(draft: TodoDraft) {
+        if (draft.title.isBlank()) return
+        viewModelScope.launch { repository.add(draft) }
+    }
 }

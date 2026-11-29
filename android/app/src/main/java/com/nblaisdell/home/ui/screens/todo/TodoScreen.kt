@@ -9,6 +9,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import com.nblaisdell.home.data.repository.TodoDraft
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ListItem
@@ -34,19 +41,33 @@ import com.nblaisdell.home.ui.theme.HomeTheme
 @Composable
 fun TodoScreen(viewModel: TodoViewModel = hiltViewModel()) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    TodoContent(state, TodoActions())
+    TodoContent(
+        state,
+        TodoActions(
+            onAdd = viewModel::add,
+        ),
+    )
 }
 
 /** Everything the To-Do screen can ask the ViewModel to do. */
 data class TodoActions(
-    val unused: Unit = Unit,
+    val onAdd: (TodoDraft) -> Unit = {},
 )
 
 @Composable
 fun TodoContent(state: TodoUiState, actions: TodoActions) {
+    var adding by rememberSaveable { mutableStateOf(false) }
+
     HomeScreenScaffold(
         title = "To-Do",
         actions = { SyncStatusIndicator(state.syncStatus) },
+        floatingActionButton = {
+            ExtendedFloatingActionButton(
+                onClick = { adding = true },
+                icon = { Icon(Icons.Filled.Add, contentDescription = null) },
+                text = { Text("Add to-do") },
+            )
+        },
     ) {
         when {
             state.loading -> LoadingState()
@@ -54,10 +75,14 @@ fun TodoContent(state: TodoUiState, actions: TodoActions) {
                 title = "Nothing to do",
                 message = "To-dos added here show up on your other device too.",
                 icon = Icons.Outlined.Checklist,
+                actionLabel = "Add to-do",
+                onAction = { adding = true },
             )
             else -> TodoList(state)
         }
     }
+
+    if (adding) TodoSheet(onDismiss = { adding = false }, onSave = actions.onAdd)
 }
 
 @Composable
