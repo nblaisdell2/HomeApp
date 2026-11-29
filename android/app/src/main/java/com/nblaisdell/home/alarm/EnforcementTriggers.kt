@@ -43,6 +43,10 @@ fun needsEnforcement(todo: TodoEntity?, row: TodoOccurrenceEntity?): Boolean =
     todo != null && !todo.deleted && todo.enforcement != Enforcement.NONE &&
         (row == null || row.deleted || (row.status == OccurrenceStatus.OPEN && row.releasedAt == null))
 
+/** True while an alarm should ring (or keep ringing) for this occurrence of [todo]. */
+fun shouldRing(todo: TodoEntity?, row: TodoOccurrenceEntity?): Boolean =
+    todo?.enforcement == Enforcement.ALARM && needsEnforcement(todo, row)
+
 /**
  * The next time [todo] fires after [nowMillis], or null if it never will: it has no alarm or
  * reminder, no due time, a one-off with no due date, or every remaining occurrence is done.

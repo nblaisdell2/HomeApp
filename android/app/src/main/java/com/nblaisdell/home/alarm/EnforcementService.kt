@@ -21,6 +21,8 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import com.nblaisdell.home.data.repository.TodoRepository
+import com.nblaisdell.home.data.sync.LiveUpdates
+import com.nblaisdell.home.data.sync.SyncCoordinator
 import com.nblaisdell.home.data.todo.Enforcement
 import com.nblaisdell.home.di.ApplicationScope
 import com.nblaisdell.home.ui.theme.HomeTheme
@@ -34,6 +36,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.time.LocalDate
 import javax.inject.Inject
 
@@ -51,6 +54,14 @@ import javax.inject.Inject
  * - It watches each alarm's to-do and occurrence in Room, so completing it (here, or synced from
  *   the other device), or a dismiss or silence synced from the other device, takes effect.
  *
+ * Both devices schedule alarms locally, so they ring offline. To keep them in step (HOME-74):
+ * - Before ringing, it syncs (at most [CHECK_TIMEOUT_MS]) and stays quiet if the occurrence was
+ *   completed or dismissed elsewhere. Offline or slow, it rings anyway.
+ * - While any alarm is active it holds the live connection open ([LiveUpdates.hold]), so a
+ *   remote dismiss or completion ends it within about a second, without waiting out the dismiss
+ *   delay; a remote silence stops just the sound.
+ * - Its own silence and dismiss are pushed at once, so the other device hears about them as fast.
+ *
  * It's the lifecycle and saved-state owner of the overlay's ComposeView.
  */
 @AndroidEntryPoint
@@ -63,6 +74,8 @@ class EnforcementService : Service(), LifecycleOwner, SavedStateRegistryOwner {
      * stops this service and cancels [scope].
      */
     @Inject @ApplicationScope lateinit var appScope: CoroutineScope
+    @Inject lateinit var sync: SyncCoordinator
+    @Inject lateinit var liveUpdates: LiveUpdates
 
     private val lifecycleRegistry = LifecycleRegistry(this)
     private val savedStateController = SavedStateRegistryController.create(this)
@@ -79,6 +92,7 @@ class EnforcementService : Service(), LifecycleOwner, SavedStateRegistryOwner {
 
     /** Per alarm key: the job watching its to-do and occurrence. */
     private val watchers = mutableMapOf<String, Job>()
+    private var holdingLiveUpdates = false
     private var emergencyPaused = false
     private val endEmergencyPause = Runnable {
         emergencyPaused = false
@@ -124,9 +138,12 @@ class EnforcementService : Service(), LifecycleOwner, SavedStateRegistryOwner {
 
     /** Starts ringing for one occurrence, unless it no longer needs it (done, dismissed, alarm removed). */
     private suspend fun fire(todoId: String, date: LocalDate?) {
+        // Has the other device already completed or dismissed it? Ring anyway if we can't tell in time.
+        val checked = withTimeoutOrNull(CHECK_TIMEOUT_MS) { sync.syncNow() }
+        EnforcementState.log("Pre-ring sync: ${checked ?: "timed out"}")
         val todo = todos.get(todoId)
         val row = occurrenceRow(todos.history(todoId).first(), date)
-        if (todo == null || todo.enforcement != Enforcement.ALARM || !needsEnforcement(todo, row)) {
+        if (todo == null || !shouldRing(todo, row)) {
             EnforcementState.log("Not ringing $todoId/$date: no longer needed")
             stopIfIdle()
             return
@@ -141,6 +158,10 @@ class EnforcementService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         if (state.alarms.any { it.key == alarm.key }) return
         EnforcementState.update { it.copy(alarms = it.alarms + alarm) }
         EnforcementState.log("Ringing ${todo.title} ($date). Dismiss locked for ${delayMillis / 1000} s")
+        if (!holdingLiveUpdates) {
+            liveUpdates.hold()
+            holdingLiveUpdates = true
+        }
         watch(alarm)
         calls.start()
         refresh()
@@ -158,11 +179,14 @@ class EnforcementService : Service(), LifecycleOwner, SavedStateRegistryOwner {
             combine(todos.observe(alarm.todo.id), todos.history(alarm.todo.id)) { todo, rows ->
                 todo to occurrenceRow(rows, alarm.date)
             }.collect { (todo, row) ->
-                if (todo == null || todo.enforcement != Enforcement.ALARM || !needsEnforcement(todo, row)) {
+                if (todo == null || !shouldRing(todo, row)) {
                     end(alarm.key, "completed, dismissed or removed")
                     return@collect
                 }
                 val silencedElsewhere = row?.silencedAt != null
+                if (silencedElsewhere && state.alarms.any { it.key == alarm.key && !it.silenced }) {
+                    EnforcementState.log("Silenced on the other device")
+                }
                 EnforcementState.updateAlarm(alarm.key) {
                     it.copy(
                         todo = todo,
@@ -181,7 +205,7 @@ class EnforcementService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         EnforcementState.updateAlarm(alarm.key) { it.copy(silenced = true) }
         EnforcementState.log("Silenced; the alarm screen stays up")
         refresh()
-        appScope.launch { todos.silenceAlarm(alarm.instance) }
+        writeAndPush { todos.silenceAlarm(alarm.instance) }
     }
 
     private fun dismiss() {
@@ -192,13 +216,25 @@ class EnforcementService : Service(), LifecycleOwner, SavedStateRegistryOwner {
             return
         }
         end(alarm.key, "dismissed")
-        appScope.launch { todos.releaseEnforcement(alarm.instance) }
+        writeAndPush { todos.releaseEnforcement(alarm.instance) }
     }
 
     private fun toggleStep(stepId: String) {
         val alarm = state.current ?: return
         // Checking the last step completes the to-do, which ends the alarm through watch().
-        appScope.launch { todos.toggleStep(alarm.instance, stepId) }
+        writeAndPush { todos.toggleStep(alarm.instance, stepId) }
+    }
+
+    /**
+     * Saves a change and syncs it straight away rather than waiting for WorkManager, so the other
+     * device's alarm reacts within about a second. Runs in the app scope: ending the last alarm
+     * stops this service, and the write must still finish.
+     */
+    private fun writeAndPush(write: suspend () -> Unit) {
+        appScope.launch {
+            write()
+            sync.syncNow()
+        }
     }
 
     /** Opens the dialer, then steps aside for a while (longer if a call starts). */
@@ -289,6 +325,10 @@ class EnforcementService : Service(), LifecycleOwner, SavedStateRegistryOwner {
     }
 
     private fun teardown() {
+        if (holdingLiveUpdates) {
+            liveUpdates.release()
+            holdingLiveUpdates = false
+        }
         watchers.values.forEach { it.cancel() }
         watchers.clear()
         EnforcementState.update { EnforcementState.State() }
@@ -309,6 +349,9 @@ class EnforcementService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         private const val EXTRA_DATE = "date"
         private const val EXTRA_STEP_ID = "stepId"
         private const val EMERGENCY_PAUSE_MILLIS = 60_000L
+
+        /** How long to wait for the pre-ring sync before ringing anyway (HOME-74). */
+        const val CHECK_TIMEOUT_MS = 2_000L
 
         fun fireIntent(context: Context, todoId: String, date: LocalDate?) =
             Intent(context, EnforcementService::class.java)
