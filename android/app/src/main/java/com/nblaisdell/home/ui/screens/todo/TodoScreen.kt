@@ -1,6 +1,14 @@
 package com.nblaisdell.home.ui.screens.todo
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.ui.graphics.vector.ImageVector
+import com.nblaisdell.home.data.local.TodoEntity
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.Checkbox
@@ -63,6 +71,8 @@ fun TodoScreen(viewModel: TodoViewModel = hiltViewModel()) {
         TodoActions(
             onAdd = viewModel::add,
             onUpdate = viewModel::update,
+            onDelete = viewModel::delete,
+            onRestore = viewModel::restore,
             onSetStatus = viewModel::setStatus,
             onRestoreOccurrence = viewModel::restoreOccurrence,
         ),
@@ -73,6 +83,8 @@ fun TodoScreen(viewModel: TodoViewModel = hiltViewModel()) {
 data class TodoActions(
     val onAdd: (TodoDraft) -> Unit = {},
     val onUpdate: (id: String, TodoDraft) -> Unit = { _, _ -> },
+    val onDelete: (id: String) -> Unit = {},
+    val onRestore: (id: String) -> Unit = {},
     /** Changes an occurrence's status; the callback gets the row it replaced, for Undo. */
     val onSetStatus: (TodoInstance, OccurrenceStatus, (TodoOccurrenceEntity?) -> Unit) -> Unit = { _, _, _ -> },
     val onRestoreOccurrence: (TodoInstance, TodoOccurrenceEntity?) -> Unit = { _, _ -> },
@@ -93,6 +105,12 @@ fun TodoContent(state: TodoUiState, actions: TodoActions) {
             val result = snackbar.showSnackbar(message, actionLabel = "Undo", duration = SnackbarDuration.Long)
             if (result == SnackbarResult.ActionPerformed) undo()
         }
+    }
+
+    /** Deletes (HOME-23), then offers Undo: deletes are tombstones, so Undo just restores. */
+    fun deleteWithUndo(todo: TodoEntity) {
+        actions.onDelete(todo.id)
+        offerUndo("Deleted ${todo.title}") { actions.onRestore(todo.id) }
     }
 
     /** Checkbox (HOME-22): completes, or reopens a finished one, with Undo either way. */
@@ -125,7 +143,12 @@ fun TodoContent(state: TodoUiState, actions: TodoActions) {
                 actionLabel = "Add to-do",
                 onAction = { adding = true },
             )
-            else -> TodoList(state, onOpen = { editingId = it.todo.id }, onToggleDone = ::toggleDone)
+            else -> TodoList(
+                state,
+                onOpen = { editingId = it.todo.id },
+                onToggleDone = ::toggleDone,
+                onSwipe = { deleteWithUndo(it.todo) },
+            )
         }
     }
 
@@ -136,12 +159,18 @@ fun TodoContent(state: TodoUiState, actions: TodoActions) {
             initial = editing.toDraft(),
             onDismiss = { editingId = null },
             onSave = { actions.onUpdate(editing.id, it) },
+            onDelete = { deleteWithUndo(editing) },
         )
     }
 }
 
 @Composable
-private fun TodoList(state: TodoUiState, onOpen: (TodoInstance) -> Unit, onToggleDone: (TodoInstance) -> Unit) {
+private fun TodoList(
+    state: TodoUiState,
+    onOpen: (TodoInstance) -> Unit,
+    onToggleDone: (TodoInstance) -> Unit,
+    onSwipe: (TodoInstance) -> Unit,
+) {
     LazyColumn(Modifier.fillMaxSize()) {
         state.sections.forEach { section ->
             stickyHeader(key = "header-${section.key}") { SectionHeader(section) }
@@ -151,6 +180,7 @@ private fun TodoList(state: TodoUiState, onOpen: (TodoInstance) -> Unit, onToggl
                     state,
                     onClick = { onOpen(instance) },
                     onToggleDone = { onToggleDone(instance) },
+                    onSwipe = { onSwipe(instance) },
                     modifier = Modifier.animateItem(),
                 )
                 HorizontalDivider()
@@ -166,38 +196,62 @@ private fun TodoRow(
     state: TodoUiState,
     onClick: () -> Unit,
     onToggleDone: () -> Unit,
+    onSwipe: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val overdue = instance.isOverdue(state.today)
-    ListItem(
-        modifier = modifier
-            .heightIn(min = 64.dp)
-            .clickable(onClickLabel = "Edit ${instance.todo.title}", onClick = onClick),
-        leadingContent = {
-            Checkbox(
-                checked = instance.isDone,
-                onCheckedChange = { onToggleDone() },
-                modifier = Modifier.semantics {
-                    contentDescription = if (instance.isDone) "Mark ${instance.todo.title} not done" else "Complete ${instance.todo.title}"
-                },
-            )
-        },
-        headlineContent = {
-            Text(
-                instance.todo.title,
-                textDecoration = if (instance.isDone) TextDecoration.LineThrough else null,
-                color = if (instance.isDone) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified,
-            )
-        },
-        supportingContent = rowDetails(instance, state.today)?.let { details ->
-            {
-                Text(
-                    details,
-                    color = if (overdue) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
+    val dismissState = rememberSwipeToDismissBoxState()
+    SwipeToDismissBox(
+        state = dismissState,
+        modifier = modifier,
+        enableDismissFromStartToEnd = false,
+        onDismiss = { if (it == SwipeToDismissBoxValue.EndToStart) onSwipe() },
+        backgroundContent = { SwipeBackground(Icons.Outlined.Delete) },
+    ) {
+        ListItem(
+            modifier = Modifier
+                .heightIn(min = 64.dp)
+                .clickable(onClickLabel = "Edit ${instance.todo.title}", onClick = onClick),
+            leadingContent = {
+                Checkbox(
+                    checked = instance.isDone,
+                    onCheckedChange = { onToggleDone() },
+                    modifier = Modifier.semantics {
+                        contentDescription = if (instance.isDone) "Mark ${instance.todo.title} not done" else "Complete ${instance.todo.title}"
+                    },
                 )
-            }
-        },
-    )
+            },
+            headlineContent = {
+                Text(
+                    instance.todo.title,
+                    textDecoration = if (instance.isDone) TextDecoration.LineThrough else null,
+                    color = if (instance.isDone) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified,
+                )
+            },
+            supportingContent = rowDetails(instance, state.today)?.let { details ->
+                {
+                    Text(
+                        details,
+                        color = if (overdue) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+        )
+    }
+}
+
+/** The colour band revealed under a row while it's swiped. */
+@Composable
+private fun SwipeBackground(icon: ImageVector) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.errorContainer)
+            .padding(horizontal = HomeTheme.spacing.large),
+        contentAlignment = Alignment.CenterEnd,
+    ) {
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onErrorContainer)
+    }
 }
 
 /** Sticky section header with the section's count. */

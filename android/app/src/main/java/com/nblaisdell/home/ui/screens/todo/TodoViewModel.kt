@@ -58,6 +58,15 @@ class TodoViewModel @Inject constructor(
         viewModelScope.launch { repository.update(id, draft) }
     }
 
+    /** Deletes a to-do (a tombstone, so [restore] can undo it). Its history stays. */
+    fun delete(id: String) {
+        viewModelScope.launch { repository.delete(id) }
+    }
+
+    fun restore(id: String) {
+        viewModelScope.launch { repository.restore(id) }
+    }
+
     /**
      * Marks an occurrence done, open again or skipped, then hands [onChanged] the row it
      * replaced so the screen can offer Undo.

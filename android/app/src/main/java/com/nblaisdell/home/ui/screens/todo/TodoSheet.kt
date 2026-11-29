@@ -14,6 +14,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -57,6 +58,7 @@ fun TodoSheet(
     onSave: (TodoDraft) -> Unit,
     initial: TodoDraft? = null,
     defaultType: TodoType = TodoType.NEED,
+    onDelete: (() -> Unit)? = null,
 ) {
     val editing = initial != null
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -164,7 +166,17 @@ fun TodoSheet(
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                if (onDelete != null) {
+                    TextButton(
+                        onClick = {
+                            onDelete()
+                            onDismiss()
+                        },
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    ) { Text("Delete") }
+                }
+                Spacer(Modifier.weight(1f))
                 TextButton(onClick = onDismiss) { Text("Cancel") }
                 Spacer(Modifier.width(HomeTheme.spacing.small))
                 Button(onClick = save, enabled = canSave) { Text(if (editing) "Save" else "Add") }
