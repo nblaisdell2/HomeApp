@@ -19,3 +19,6 @@ api/coverage/
 
 # Android (see android/.gitignore for more)
 local.properties
+
+# Devices remembered by scripts/send-app.ps1
+scripts/devices.local.json

@@ -8,7 +8,8 @@ Jira **HOME** project.
 api/        Fastify (TypeScript) API + PostgreSQL. Deployed to Railway.
 android/    Kotlin + Jetpack Compose app (Hilt, Room, WorkManager, Retrofit).
 openapi/    openapi.json exported from the API; the app's Kotlin client is generated from it.
-scripts/    install.ps1 (build + install on devices), set-device-key.ps1
+scripts/    send-app.ps1 (build + send to one device over Wi-Fi), install.ps1 (build + install on
+            every connected device), set-device-key.ps1
 ```
 
 How data flows: each device keeps a Room cache and edits it offline. A sync job uploads pending
@@ -69,10 +70,26 @@ cd android
 .\gradlew :app:assembleDebug :app:testDebugUnitTest
 ```
 
-### Wireless debugging (tablet on the wall)
+### Wireless debugging (phone, tablet on the wall)
 
-On the device: Developer options → Wireless debugging → *Pair device with pairing code*. Then on
-the PC:
+`send-app.ps1` builds the app and sends it to one device, reconnecting wireless debugging by itself:
+
+```powershell
+.\scripts\send-app.ps1                       # debug build to the phone
+.\scripts\send-app.ps1 -Release              # release build to the phone
+.\scripts\send-app.ps1 -Release -To tablet   # each device name is remembered separately
+```
+
+The first run for a name asks which connected device it is, or for the *IP address & Port* on the
+device's Developer options → Wireless debugging screen. If this PC isn't paired yet, it also asks for
+the address and code from *Pair device with pairing code*. It remembers the device in
+`scripts/devices.local.json` (gitignored). Later runs reconnect to the last address. If the port
+has changed (it does whenever wireless debugging restarts, e.g. after a reboot), the script scans
+the device's IP for the new port. It asks again only if that fails, for example when the IP changed
+or wireless debugging is off.
+
+Updates keep the app's data, including its device key. The key is only needed the first time a
+build goes on a device: pass `-Key home_...` then. To do it by hand instead:
 
 ```powershell
 adb pair 192.168.1.50:37123      # the IP:port and code shown in the pairing dialog
@@ -109,9 +126,9 @@ keyPassword=<your password>
 home.releaseApiBaseUrl=https://<your-api>.up.railway.app/
 ```
 
-Install with `.\scripts\install.ps1 -Release`, then set the key with
-`.\scripts\set-device-key.ps1 -Release -Key home_...` (keys come from the production database, see
-below).
+Install with `.\scripts\send-app.ps1 -Release -Key home_...` (or `.\scripts\install.ps1 -Release`
+then `.\scripts\set-device-key.ps1 -Release -Key home_...`). Keys come from the production
+database, see below. Later updates need no key: `.\scripts\send-app.ps1 -Release`.
 
 Installing over adb from the PC isn't affected by Android's upcoming developer-verification rule.
 That rule only applies to installing APK files on the device itself.
