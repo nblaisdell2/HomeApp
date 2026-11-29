@@ -41,6 +41,7 @@ class AlarmActivity : ComponentActivity() {
                     onEmergencyCall = { send(EnforcementService.ACTION_EMERGENCY) },
                     onToggleStep = { todoId, stepId -> startService(EnforcementService.toggleStepIntent(this, todoId, stepId)) },
                     onComplete = { startService(EnforcementService.completeIntent(this, it)) },
+                    onOverride = { startService(EnforcementService.overrideIntent(this, it)) },
                 )
             }
         }

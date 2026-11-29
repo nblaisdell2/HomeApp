@@ -1,5 +1,8 @@
 package com.nblaisdell.home.data.sync
 
+import com.nblaisdell.home.data.remote.generated.model.EnforcementOverride
+import com.nblaisdell.home.data.local.EnforcementOverrideEntity
+import com.nblaisdell.home.data.local.EnforcementOverrideDao
 import com.nblaisdell.home.data.local.SyncStateDao
 import com.nblaisdell.home.data.local.TimeBudgetDao
 import com.nblaisdell.home.data.local.TimeBudgetEntity
@@ -115,5 +118,40 @@ internal class TimeBudgetSync(
 
     companion object {
         const val CURSOR = "time_budgets.cursor"
+    }
+}
+
+/** The emergency override log (HOME-75). Pushed after the occurrences it released. */
+internal class EnforcementOverrideSync(
+    private val api: TodosApi,
+    private val dao: EnforcementOverrideDao,
+    syncStateDao: SyncStateDao,
+    transaction: TransactionRunner,
+) : CursorSync<EnforcementOverrideEntity, EnforcementOverride>(syncStateDao, transaction, CURSOR) {
+    override suspend fun pending() = dao.getPending()
+    override fun EnforcementOverrideEntity.key() = id
+    override fun EnforcementOverrideEntity.modified() = modifiedAt
+    override suspend fun getLocal(id: String) = dao.getById(id)
+
+    override suspend fun upload(local: EnforcementOverrideEntity): Uploaded<EnforcementOverride> {
+        val result = api.upsertEnforcementOverride(UUID.fromString(local.id), local.toUpsert()).bodyOrThrow()
+        return Uploaded(result.applied, result.override)
+    }
+
+    override suspend fun markSynced(local: EnforcementOverrideEntity, server: EnforcementOverride) =
+        dao.markSynced(local.id, local.modifiedAt, server.version)
+
+    override suspend fun adopt(server: EnforcementOverride) = dao.upsert(server.toEntity())
+    override suspend fun merge(local: EnforcementOverrideEntity?, server: EnforcementOverride) {
+        mergeServerOverride(local, server)?.let { dao.upsert(it) }
+    }
+
+    override fun EnforcementOverride.serverKey() = id.toString()
+    override suspend fun fetch(since: Long) =
+        api.listEnforcementOverrideChanges(since = since).bodyOrThrow()
+            .let { ChangePage(it.overrides, it.cursor, it.hasMore) }
+
+    companion object {
+        const val CURSOR = "enforcement_overrides.cursor"
     }
 }

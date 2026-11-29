@@ -1,5 +1,24 @@
 package com.nblaisdell.home.alarm
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import kotlinx.coroutines.launch
 import android.os.SystemClock
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -51,6 +70,8 @@ import java.time.format.FormatStyle
  * - A ringing alarm (HOME-26): clock, the to-do's title and checkable steps, Silence, a Dismiss
  *   that unlocks after the delay, and Emergency call.
  * - Otherwise open blocking to-dos (HOME-24): each one checkable, with its steps, until done.
+ *
+ * Both have the emergency Override (HOME-75): hold it for 5 seconds, then type why.
  */
 @Composable
 fun EnforcementScreen(
@@ -60,6 +81,7 @@ fun EnforcementScreen(
     onEmergencyCall: () -> Unit,
     onToggleStep: (todoId: String, stepId: String) -> Unit,
     onComplete: (todoId: String) -> Unit,
+    onOverride: (reason: String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val spacing = HomeTheme.spacing
@@ -93,8 +115,11 @@ fun EnforcementScreen(
             )
             Text(now.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)), style = MaterialTheme.typography.displayLarge)
             if (alarm == null) {
-                if (state.blocks.isNotEmpty()) BlockingContent(state.blocks, onToggleStep, onComplete)
-                Spacer(Modifier.height(spacing.large))
+                if (state.blocks.isNotEmpty()) {
+                    BlockingContent(state.blocks, onToggleStep, onComplete)
+                    Spacer(Modifier.height(spacing.large))
+                    OverrideControl(onOverride)
+                }
                 EmergencyCallButton(onEmergencyCall)
                 return@Column
             }
@@ -125,6 +150,8 @@ fun EnforcementScreen(
             FilledTonalButton(onClick = onDismiss, enabled = remaining == 0L, modifier = buttonWidth) {
                 Text(if (remaining == 0L) "Dismiss" else "Dismiss in ${formatCountdown(remaining)}")
             }
+            // Keyed per alarm, so a half-typed reason doesn't carry over to the next one.
+            key(alarm.key) { OverrideControl(onOverride) }
             EmergencyCallButton(onEmergencyCall)
         }
     }
@@ -164,6 +191,82 @@ private fun BlockingContent(
     }
 }
 
+/**
+ * The emergency override (HOME-75), deliberately slow: hold for [OVERRIDE_HOLD_MILLIS], then
+ * type a reason, which is logged. Never blocked by the dismiss delay.
+ */
+@Composable
+private fun OverrideControl(onOverride: (String) -> Unit) {
+    var askingReason by rememberSaveable { mutableStateOf(false) }
+    var reason by rememberSaveable { mutableStateOf("") }
+    val buttonWidth = Modifier
+        .fillMaxWidth()
+        .widthIn(max = 360.dp)
+    if (!askingReason) {
+        HoldToOverride(onHeld = { askingReason = true }, modifier = buttonWidth)
+        return
+    }
+    Column(buttonWidth, verticalArrangement = Arrangement.spacedBy(HomeTheme.spacing.small)) {
+        OutlinedTextField(
+            value = reason,
+            onValueChange = { reason = it.take(500) },
+            label = { Text("Why are you overriding?") },
+            placeholder = { Text("e.g. sick day, real emergency") },
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(HomeTheme.spacing.small)) {
+            TextButton(onClick = { askingReason = false; reason = "" }) { Text("Cancel") }
+            Spacer(Modifier.weight(1f))
+            Button(onClick = { onOverride(reason.trim()) }, enabled = reason.isNotBlank()) { Text("Override") }
+        }
+        Text(
+            "Overrides are logged with your reason.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+}
+
+/** A button that has to be held down; letting go early resets it. */
+@Composable
+private fun HoldToOverride(onHeld: () -> Unit, modifier: Modifier = Modifier) {
+    val progress = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val held by rememberUpdatedState(onHeld)
+    Surface(
+        shape = MaterialTheme.shapes.extraLarge,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        color = MaterialTheme.colorScheme.primaryContainer,
+        modifier = modifier
+            .semantics { contentDescription = "Override: hold for five seconds" }
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onPress = {
+                        val filling = scope.launch {
+                            progress.animateTo(1f, tween(OVERRIDE_HOLD_MILLIS, easing = LinearEasing))
+                            held()
+                        }
+                        tryAwaitRelease()
+                        filling.cancel()
+                        scope.launch { progress.snapTo(0f) }
+                    },
+                )
+            },
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+            modifier = Modifier.padding(vertical = HomeTheme.spacing.medium),
+        ) {
+            CircularProgressIndicator(progress = { progress.value }, modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+            Spacer(Modifier.size(HomeTheme.spacing.small))
+            Text(if (progress.value > 0f) "Keep holding..." else "Hold 5 s to override", style = MaterialTheme.typography.labelLarge)
+        }
+    }
+}
+
+private const val OVERRIDE_HOLD_MILLIS = 5_000
+
 @Composable
 private fun EmergencyCallButton(onEmergencyCall: () -> Unit) {
     TextButton(onClick = onEmergencyCall) {
@@ -202,7 +305,7 @@ private fun EnforcementScreenPreview() {
     HomeTheme {
         EnforcementScreen(
             EnforcementState.State(alarms = listOf(EnforcementState.ActiveAlarm(todo, null, checkedStepIds = setOf("a")))),
-            {}, {}, {}, { _, _ -> }, {},
+            {}, {}, {}, { _, _ -> }, {}, {},
         )
     }
 }
@@ -217,7 +320,7 @@ private fun BlockingScreenPreview() {
     HomeTheme {
         EnforcementScreen(
             EnforcementState.State(blocks = listOf(EnforcementState.ActiveBlock(routine, null, endMillis = 0, checkedStepIds = setOf("a")))),
-            {}, {}, {}, { _, _ -> }, {},
+            {}, {}, {}, { _, _ -> }, {}, {},
         )
     }
 }

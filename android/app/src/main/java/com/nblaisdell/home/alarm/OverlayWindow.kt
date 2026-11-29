@@ -55,6 +55,8 @@ class OverlayWindow<T>(
             PixelFormat.OPAQUE,
         ).apply {
             title = "HomeEnforcementOverlay"
+            // The override asks for a typed reason: keep the field above the keyboard.
+            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 // Behind the status and navigation bars too, so no strip of the app underneath
                 // shows; the screen pads its content with the insets.

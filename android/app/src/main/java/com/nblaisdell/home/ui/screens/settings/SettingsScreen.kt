@@ -119,6 +119,7 @@ fun SettingsContent(
                 }
             }
             AlarmsCard(onManage = onOpenAlarms)
+            OverridesCard()
         }
     }
 }

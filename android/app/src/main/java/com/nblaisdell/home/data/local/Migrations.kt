@@ -97,6 +97,24 @@ val MIGRATION_3_4 = object : Migration(3, 4) {
     }
 }
 
+/**
+ * v4 → v5 (HOME-75): the emergency override log. A new table, so nothing to transform; its
+ * cursor starts at 0 and the first sync pulls everything. DDL copied from schemas/5.json.
+ */
+val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `enforcement_overrides` (`id` TEXT NOT NULL, `todo_id` TEXT NOT NULL, " +
+                "`occurrence_id` TEXT NOT NULL, `kind` TEXT NOT NULL, `reason` TEXT NOT NULL, `overridden_at` INTEGER NOT NULL, " +
+                "`device_name` TEXT, `modified_at` INTEGER NOT NULL, `deleted` INTEGER NOT NULL, `server_version` INTEGER, " +
+                "`pending_sync` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_enforcement_overrides_pending_sync` ON `enforcement_overrides` (`pending_sync`)",
+        )
+    }
+}
+
 private val TODO_SCHEMA_V3 = listOf(
     "CREATE TABLE IF NOT EXISTS `todos` (`id` TEXT NOT NULL, `title` TEXT NOT NULL, `type` TEXT NOT NULL, `notes` TEXT, `due_date` TEXT, `due_time` TEXT, `estimate_minutes` INTEGER, `enforcement` TEXT NOT NULL, `enforce_start` TEXT, `enforce_end` TEXT, `rec_freq` TEXT, `rec_interval` INTEGER, `rec_weekdays` INTEGER, `rec_month_day` INTEGER, `rec_starts_on` TEXT, `rec_ends_on` TEXT, `rec_carry_over` INTEGER NOT NULL, `weekly_target_minutes` INTEGER, `steps` TEXT NOT NULL, `modified_at` INTEGER NOT NULL, `deleted` INTEGER NOT NULL, `server_version` INTEGER, `pending_sync` INTEGER NOT NULL, PRIMARY KEY(`id`))",
     "CREATE INDEX IF NOT EXISTS `index_todos_pending_sync` ON `todos` (`pending_sync`)",

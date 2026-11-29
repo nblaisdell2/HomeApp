@@ -23,7 +23,9 @@ import androidx.savedstate.SavedStateRegistryOwner
 import com.nblaisdell.home.data.repository.TodoRepository
 import com.nblaisdell.home.data.sync.LiveUpdates
 import com.nblaisdell.home.data.sync.SyncCoordinator
+import com.nblaisdell.home.data.repository.OverrideRepository
 import com.nblaisdell.home.data.todo.OccurrenceStatus
+import com.nblaisdell.home.data.todo.OverrideKind
 import com.nblaisdell.home.di.ApplicationScope
 import com.nblaisdell.home.ui.theme.HomeTheme
 import dagger.hilt.android.AndroidEntryPoint
@@ -83,6 +85,7 @@ class EnforcementService : Service(), LifecycleOwner, SavedStateRegistryOwner {
     @Inject @ApplicationScope lateinit var appScope: CoroutineScope
     @Inject lateinit var sync: SyncCoordinator
     @Inject lateinit var liveUpdates: LiveUpdates
+    @Inject lateinit var overrides: OverrideRepository
 
     private val lifecycleRegistry = LifecycleRegistry(this)
     private val savedStateController = SavedStateRegistryController.create(this)
@@ -144,6 +147,7 @@ class EnforcementService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                 if (todoId != null && stepId != null) toggleStep(todoId, stepId)
             }
             ACTION_COMPLETE -> intent.getStringExtra(EXTRA_TODO_ID)?.let(::complete)
+            ACTION_OVERRIDE -> intent.getStringExtra(EXTRA_REASON)?.takeIf { it.isNotBlank() }?.let(::override)
             else -> stopIfIdle()
         }
         return START_NOT_STICKY
@@ -237,6 +241,25 @@ class EnforcementService : Service(), LifecycleOwner, SavedStateRegistryOwner {
     private fun complete(todoId: String) {
         val block = state.blocks.firstOrNull { it.todo.id == todoId } ?: return
         writeAndPush { todos.setStatus(block.instance, OccurrenceStatus.DONE) }
+    }
+
+    /**
+     * The emergency override (HOME-75): gets past what's on screen, the current alarm (even while
+     * Dismiss is still locked) or every open block, and logs it with [reason].
+     */
+    private fun override(reason: String) {
+        val alarm = state.current
+        if (alarm != null) {
+            EnforcementState.log("Overridden: ${alarm.todo.title}")
+            end(alarm.key, "overridden")
+            writeAndPush { overrides.record(alarm.instance, OverrideKind.ALARM, reason) }
+            return
+        }
+        val blocks = state.blocks
+        if (blocks.isEmpty()) return
+        EnforcementState.log("Overridden: ${blocks.joinToString { it.todo.title }}")
+        // The block watcher lifts them once their occurrences are released.
+        writeAndPush { blocks.forEach { overrides.record(it.instance, OverrideKind.BLOCKING, reason) } }
     }
 
     private fun holdLiveUpdates() {
@@ -370,6 +393,7 @@ class EnforcementService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                 onEmergencyCall = { handler.post(::emergencyCall) },
                 onToggleStep = { todoId, stepId -> handler.post { toggleStep(todoId, stepId) } },
                 onComplete = { todoId -> handler.post { complete(todoId) } },
+                onOverride = { reason -> handler.post { override(reason) } },
             )
         }
     }
@@ -427,6 +451,8 @@ class EnforcementService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         const val ACTION_TOGGLE_STEP = "com.nblaisdell.home.alarm.TOGGLE_STEP"
         const val ACTION_BLOCK_CHECK = "com.nblaisdell.home.alarm.BLOCK_CHECK"
         const val ACTION_COMPLETE = "com.nblaisdell.home.alarm.COMPLETE"
+        const val ACTION_OVERRIDE = "com.nblaisdell.home.alarm.OVERRIDE"
+        private const val EXTRA_REASON = "reason"
         private const val EXTRA_TODO_ID = "todoId"
         private const val EXTRA_DATE = "date"
         private const val EXTRA_STEP_ID = "stepId"
@@ -449,5 +475,7 @@ class EnforcementService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         fun completeIntent(context: Context, todoId: String) = intent(context, ACTION_COMPLETE).putExtra(EXTRA_TODO_ID, todoId)
 
         fun blockCheckIntent(context: Context) = intent(context, ACTION_BLOCK_CHECK)
+
+        fun overrideIntent(context: Context, reason: String) = intent(context, ACTION_OVERRIDE).putExtra(EXTRA_REASON, reason)
     }
 }

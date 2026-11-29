@@ -1,10 +1,13 @@
 package com.nblaisdell.home.data.sync
 
 import com.nblaisdell.home.data.local.Converters
+import com.nblaisdell.home.data.local.EnforcementOverrideEntity
 import com.nblaisdell.home.data.local.TimeBudgetEntity
 import com.nblaisdell.home.data.local.TodoEntity
 import com.nblaisdell.home.data.local.TodoOccurrenceEntity
 import com.nblaisdell.home.data.remote.generated.model.EnforcementLevel
+import com.nblaisdell.home.data.remote.generated.model.EnforcementOverride
+import com.nblaisdell.home.data.remote.generated.model.EnforcementOverrideUpsert
 import com.nblaisdell.home.data.remote.generated.model.RecurrenceFrequency
 import com.nblaisdell.home.data.remote.generated.model.TimeBudget
 import com.nblaisdell.home.data.remote.generated.model.TimeBudgetScope
@@ -18,12 +21,14 @@ import com.nblaisdell.home.data.todo.BudgetScope
 import com.nblaisdell.home.data.todo.Enforcement
 import com.nblaisdell.home.data.todo.Frequency
 import com.nblaisdell.home.data.todo.OccurrenceStatus
+import com.nblaisdell.home.data.todo.OverrideKind
 import com.nblaisdell.home.data.todo.TodoStep
 import com.nblaisdell.home.data.todo.TodoType
 import java.time.LocalDate
 import java.time.LocalTime
 import java.util.UUID
 import com.nblaisdell.home.data.remote.generated.model.OccurrenceStatus as RemoteOccurrenceStatus
+import com.nblaisdell.home.data.remote.generated.model.OverrideKind as RemoteOverrideKind
 import com.nblaisdell.home.data.remote.generated.model.TodoStep as RemoteTodoStep
 import com.nblaisdell.home.data.remote.generated.model.TodoType as RemoteTodoType
 
@@ -127,6 +132,34 @@ internal fun TodoOccurrence.toEntity() = TodoOccurrenceEntity(
     checkedStepIds = checkedStepIds.map { it.toString() },
     silencedAt = silencedAt?.let(::parseInstant),
     releasedAt = releasedAt?.let(::parseInstant),
+    modifiedAt = parseInstant(modifiedAt),
+    deleted = deleted,
+    serverVersion = version,
+    pendingSync = false,
+)
+
+internal fun mergeServerOverride(local: EnforcementOverrideEntity?, server: EnforcementOverride): EnforcementOverrideEntity? =
+    if (local != null && keepLocal(local.pendingSync, local.modifiedAt, server.modifiedAt)) null
+    else server.toEntity()
+
+internal fun EnforcementOverrideEntity.toUpsert() = EnforcementOverrideUpsert(
+    todoId = UUID.fromString(todoId),
+    occurrenceId = UUID.fromString(occurrenceId),
+    kind = RemoteOverrideKind.valueOf(kind.name.lowercase()),
+    reason = reason,
+    overriddenAt = formatInstant(overriddenAt),
+    modifiedAt = formatInstant(modifiedAt),
+    deleted = deleted,
+)
+
+internal fun EnforcementOverride.toEntity() = EnforcementOverrideEntity(
+    id = id.toString(),
+    todoId = todoId.toString(),
+    occurrenceId = occurrenceId.toString(),
+    kind = OverrideKind.valueOf(kind.name.uppercase()),
+    reason = reason,
+    overriddenAt = parseInstant(overriddenAt),
+    deviceName = deviceName,
     modifiedAt = parseInstant(modifiedAt),
     deleted = deleted,
     serverVersion = version,
