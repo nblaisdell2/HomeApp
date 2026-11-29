@@ -28,9 +28,12 @@ class EnforcementReceiver : BroadcastReceiver() {
         if (intent.action != ACTION_TRIGGER) return
         val (todoId, kind, date) = AlarmScheduler.triggerFrom(intent) ?: return
         Log.i(TAG, "Fired: $todoId $kind $date")
-        if (kind == TriggerKind.ALARM) {
-            // Started at once: an exact alarm is what allows a foreground service to start from the background.
-            ContextCompat.startForegroundService(context, EnforcementService.fireIntent(context, todoId, date))
+        // Started at once: an exact alarm is what allows a foreground service to start from the background.
+        when (kind) {
+            TriggerKind.ALARM -> ContextCompat.startForegroundService(context, EnforcementService.fireIntent(context, todoId, date))
+            // A window opened (or is open now): the service works out every open block itself.
+            TriggerKind.BLOCK -> ContextCompat.startForegroundService(context, EnforcementService.blockCheckIntent(context))
+            TriggerKind.REMINDER -> Unit
         }
         val pending = goAsync()
         scope.launch {

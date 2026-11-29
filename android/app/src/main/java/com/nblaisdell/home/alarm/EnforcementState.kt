@@ -35,15 +35,28 @@ object EnforcementState {
             (dismissAllowedAtElapsed - nowElapsed).coerceAtLeast(0L)
     }
 
+    /** An open blocking window for one occurrence of [todo] (HOME-24), until [endMillis]. */
+    data class ActiveBlock(
+        val todo: TodoEntity,
+        /** The occurrence's scheduled day; null for a one-off. */
+        val date: LocalDate?,
+        val endMillis: Long,
+        val checkedStepIds: Set<String> = emptySet(),
+    ) {
+        val instance: TodoInstance get() = TodoInstance(todo, date ?: todo.dueDate, null)
+    }
+
     data class State(
         /** Oldest first; the screen shows the first. */
         val alarms: List<ActiveAlarm> = emptyList(),
+        /** Open blocking windows, ending soonest first. Shown when no alarm is ringing. */
+        val blocks: List<ActiveBlock> = emptyList(),
         val overlayShown: Boolean = false,
         /** Why the takeover has stepped aside ("phone call", "emergency dial"), if it has. */
         val pausedReason: String? = null,
     ) {
         val current: ActiveAlarm? get() = alarms.firstOrNull()
-        val active: Boolean get() = alarms.isNotEmpty()
+        val active: Boolean get() = alarms.isNotEmpty() || blocks.isNotEmpty()
         val ringing: Boolean get() = alarms.any { !it.silenced }
     }
 

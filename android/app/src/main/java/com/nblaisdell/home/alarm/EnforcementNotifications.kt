@@ -79,6 +79,34 @@ object EnforcementNotifications {
         return builder.build()
     }
 
+    /**
+     * While blocking to-dos are open (HOME-24). No full-screen intent: a window opening shouldn't
+     * turn the screen on; the takeover covers the phone once it's in use, and tapping this opens it.
+     */
+    fun blocking(context: Context, blocks: List<EnforcementState.ActiveBlock>): Notification {
+        ensureChannels(context)
+        val open = PendingIntent.getActivity(
+            context, 10,
+            Intent(context, AlarmActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val until = blocks.maxOfOrNull { it.endMillis }?.let(::timeOf)
+        return NotificationCompat.Builder(context, ALARM_CHANNEL)
+            .setSmallIcon(android.R.drawable.ic_lock_idle_lock)
+            .setContentTitle(blocks.joinToString { it.todo.title })
+            .setContentText(if (until != null) "Blocking until $until, or until done" else "Blocking until done")
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(open)
+            .build()
+    }
+
+    internal fun timeOf(millis: Long): String =
+        java.time.Instant.ofEpochMilli(millis).atZone(java.time.ZoneId.systemDefault()).toLocalTime()
+            .format(java.time.format.DateTimeFormatter.ofPattern("h:mm a", java.util.Locale.US))
+
     /** A plain notification at a Reminder to-do's due time; tapping it opens the app. */
     fun postReminder(context: Context, todo: TodoEntity) {
         ensureChannels(context)
