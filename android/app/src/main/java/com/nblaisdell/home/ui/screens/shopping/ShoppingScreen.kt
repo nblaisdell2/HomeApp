@@ -53,6 +53,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -364,7 +365,9 @@ private fun ItemRow(
     onSwipeDelete: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val dismissState = rememberSwipeToDismissBoxState()
+    // Keyed on the row's version: after Undo restores a swiped item, a fresh state replaces the
+    // dismissed one, which would otherwise fire onDismiss again and re-delete it.
+    val dismissState = key(item.modifiedAt) { rememberSwipeToDismissBoxState() }
     SwipeToDismissBox(
         state = dismissState,
         modifier = modifier,

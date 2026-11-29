@@ -22,6 +22,8 @@ data class ShoppingListItem(
     val storeId: String? = null,
     val aisle: String? = null,
     val note: String? = null,
+    /** Changes on every write (delete, restore, edit), so a row's UI state can be keyed on it. */
+    val modifiedAt: Long = 0,
 )
 
 /** What the add/edit form produces. Blank optional fields are stored as null. */
@@ -55,7 +57,7 @@ class ShoppingRepository @Inject constructor(
     private val syncScheduler: SyncScheduler,
 ) {
     val items: Flow<List<ShoppingListItem>> = dao.observeOnList().map { rows ->
-        rows.map { ShoppingListItem(it.id, it.name, it.storeId, it.aisle, it.note) }
+        rows.map { ShoppingListItem(it.id, it.name, it.storeId, it.aisle, it.note, it.modifiedAt) }
     }
 
     val activeCount: Flow<Int> = dao.observeActiveCount()
