@@ -8,7 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.WbSunny
+import androidx.compose.material.icons.outlined.ShoppingCart
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -74,9 +74,9 @@ fun SectionCard(
 @Composable
 private fun SectionCardPreview() {
     HomeTheme {
-        SectionCard(title = "Weather", icon = Icons.Outlined.WbSunny, onClick = {}) {
-            Text("41°", style = TextStyle.HomeMetric)
-            Text("Partly cloudy · H 45° L 30°", style = MaterialTheme.typography.bodyMedium)
+        SectionCard(title = "Shopping", icon = Icons.Outlined.ShoppingCart, onClick = {}) {
+            Text("12", style = TextStyle.HomeMetric)
+            Text("Items on the list", style = MaterialTheme.typography.bodyMedium)
         }
     }
 }

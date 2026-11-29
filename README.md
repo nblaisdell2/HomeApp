@@ -1,6 +1,6 @@
 # Home app
 
-A personal Android app for a wall-mounted tablet and a phone (to-dos, calendar, weather, shopping
+A personal Android app for a wall-mounted tablet and a phone (to-dos, calendar, shopping
 list, Evercent), backed by a small API. Design: Confluence "Home app" page; work tracked in the
 Jira **HOME** project.
 

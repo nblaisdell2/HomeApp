@@ -22,5 +22,5 @@ fun PlaceholderScreen(destination: TopLevelDestination, description: String) {
 @Preview(showBackground = true)
 @Composable
 private fun PlaceholderScreenPreview() {
-    HomeTheme { PlaceholderScreen(TopLevelDestination.Weather, "Hourly and weekly forecast.") }
+    HomeTheme { PlaceholderScreen(TopLevelDestination.Calendar, "This month and next.") }
 }
