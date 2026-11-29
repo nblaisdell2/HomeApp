@@ -140,6 +140,27 @@ class EnforcementTriggersTest {
     }
 
     @Test
+    fun `shouldRing stays quiet once the other device completed, skipped or dismissed it (HOME-74)`() {
+        val t = todo(rule = daily)
+        val day = d("2026-11-29")
+        assertTrue(shouldRing(t, null))
+        assertTrue(shouldRing(t, row(day)))
+        // Silenced elsewhere still rings here (the screen stays up; only the sound stops).
+        assertTrue(shouldRing(t, row(day).copy(silencedAt = 1)))
+        assertFalse(shouldRing(t, row(day, OccurrenceStatus.DONE)))
+        assertFalse(shouldRing(t, row(day, OccurrenceStatus.SKIPPED)))
+        assertFalse(shouldRing(t, row(day, releasedAt = 1)))
+    }
+
+    @Test
+    fun `shouldRing stops when the alarm is removed or the to-do deleted`() {
+        assertFalse(shouldRing(todo(Enforcement.REMINDER, rule = daily), null))
+        assertFalse(shouldRing(todo(Enforcement.NONE, rule = daily), null))
+        assertFalse(shouldRing(todo(rule = daily).copy(deleted = true), null))
+        assertFalse(shouldRing(null, null))
+    }
+
+    @Test
     fun `needsEnforcement follows the to-do and its occurrence`() {
         val t = todo(rule = daily)
         assertTrue(needsEnforcement(t, null))

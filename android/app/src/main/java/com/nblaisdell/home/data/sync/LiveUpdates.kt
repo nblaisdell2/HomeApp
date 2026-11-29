@@ -35,6 +35,9 @@ import kotlin.math.min
  * about a second. Each time the app comes to the foreground it also syncs right away, and the
  * connection is dropped when the app goes to the background (the 15-minute WorkManager job
  * covers that case).
+ *
+ * An active alarm keeps the connection open in the background too ([hold] / [release]), so a
+ * silence, dismiss or completion on the other device reaches it within about a second (HOME-74).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @Singleton
@@ -50,6 +53,9 @@ class LiveUpdates @Inject constructor(
     // All connection state is touched only from this single-threaded dispatcher.
     private val serial = Dispatchers.Default.limitedParallelism(1)
     private var inForeground = false
+    /** Active alarms (or blocks) holding the connection open while the app is in the background. */
+    private var holds = 0
+    private val wanted: Boolean get() = inForeground || holds > 0
     private var eventSource: EventSource? = null
     private var reconnectJob: Job? = null
     private var failures = 0
@@ -63,7 +69,7 @@ class LiveUpdates @Inject constructor(
         // Setting or replacing the device key: reconnect with the new key.
         scope.launch {
             keyStore.apiKey.drop(1).collect {
-                withContext(serial) { if (inForeground) reconnect(immediately = true) }
+                withContext(serial) { if (wanted) reconnect(immediately = true) }
                 syncRequests.trySend(Unit)
             }
         }
@@ -80,12 +86,27 @@ class LiveUpdates @Inject constructor(
     override fun onStop(owner: LifecycleOwner) {
         scope.launch(serial) {
             inForeground = false
-            disconnect()
+            if (!wanted) disconnect()
+        }
+    }
+
+    /** Keeps the connection open while the app is in the background; pair with [release]. */
+    fun hold() {
+        scope.launch(serial) {
+            holds++
+            connect()
+        }
+    }
+
+    fun release() {
+        scope.launch(serial) {
+            holds = (holds - 1).coerceAtLeast(0)
+            if (!wanted) disconnect()
         }
     }
 
     private fun connect() {
-        if (eventSource != null || !inForeground) return
+        if (eventSource != null || !wanted) return
         if (keyStore.currentKeyBlocking() == null) return
 
         val request = Request.Builder()
@@ -105,7 +126,7 @@ class LiveUpdates @Inject constructor(
 
     private fun reconnect(immediately: Boolean) {
         disconnect()
-        if (!inForeground) return
+        if (!wanted) return
         val backoffMs = if (immediately) 0L else min(60_000L, 1_000L shl min(failures, 6))
         reconnectJob = scope.launch(serial) {
             delay(backoffMs)
