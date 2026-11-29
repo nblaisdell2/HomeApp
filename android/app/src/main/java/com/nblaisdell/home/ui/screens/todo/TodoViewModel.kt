@@ -3,11 +3,14 @@ package com.nblaisdell.home.ui.screens.todo
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.nblaisdell.home.data.local.TodoOccurrenceEntity
 import com.nblaisdell.home.data.repository.TodoDraft
 import com.nblaisdell.home.data.repository.TodoRepository
 import com.nblaisdell.home.data.sync.SyncStatus
 import com.nblaisdell.home.data.sync.SyncStatusTracker
+import com.nblaisdell.home.data.todo.OccurrenceStatus
 import com.nblaisdell.home.data.todo.Today
+import com.nblaisdell.home.data.todo.TodoInstance
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -53,5 +56,18 @@ class TodoViewModel @Inject constructor(
     fun update(id: String, draft: TodoDraft) {
         if (draft.title.isBlank()) return
         viewModelScope.launch { repository.update(id, draft) }
+    }
+
+    /**
+     * Marks an occurrence done, open again or skipped, then hands [onChanged] the row it
+     * replaced so the screen can offer Undo.
+     */
+    fun setStatus(instance: TodoInstance, status: OccurrenceStatus, onChanged: (TodoOccurrenceEntity?) -> Unit = {}) {
+        viewModelScope.launch { onChanged(repository.setStatus(instance, status)) }
+    }
+
+    /** Undo for any change to an occurrence. */
+    fun restoreOccurrence(instance: TodoInstance, previous: TodoOccurrenceEntity?) {
+        viewModelScope.launch { repository.restoreOccurrence(instance, previous) }
     }
 }

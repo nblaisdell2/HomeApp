@@ -2,6 +2,21 @@ package com.nblaisdell.home.ui.screens.todo
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextDecoration
+import com.nblaisdell.home.data.local.TodoOccurrenceEntity
+import com.nblaisdell.home.data.todo.OccurrenceStatus
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -48,6 +63,8 @@ fun TodoScreen(viewModel: TodoViewModel = hiltViewModel()) {
         TodoActions(
             onAdd = viewModel::add,
             onUpdate = viewModel::update,
+            onSetStatus = viewModel::setStatus,
+            onRestoreOccurrence = viewModel::restoreOccurrence,
         ),
     )
 }
@@ -56,6 +73,9 @@ fun TodoScreen(viewModel: TodoViewModel = hiltViewModel()) {
 data class TodoActions(
     val onAdd: (TodoDraft) -> Unit = {},
     val onUpdate: (id: String, TodoDraft) -> Unit = { _, _ -> },
+    /** Changes an occurrence's status; the callback gets the row it replaced, for Undo. */
+    val onSetStatus: (TodoInstance, OccurrenceStatus, (TodoOccurrenceEntity?) -> Unit) -> Unit = { _, _, _ -> },
+    val onRestoreOccurrence: (TodoInstance, TodoOccurrenceEntity?) -> Unit = { _, _ -> },
 )
 
 @Composable
@@ -63,10 +83,31 @@ fun TodoContent(state: TodoUiState, actions: TodoActions) {
     var adding by rememberSaveable { mutableStateOf(false) }
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
     val todosById = state.sections.flatMap { it.items }.associate { it.todo.id to it.todo }
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+
+    /** Shows [message] with Undo; [undo] runs if it's tapped. Replaces any snackbar showing. */
+    fun offerUndo(message: String, undo: () -> Unit) {
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            val result = snackbar.showSnackbar(message, actionLabel = "Undo", duration = SnackbarDuration.Long)
+            if (result == SnackbarResult.ActionPerformed) undo()
+        }
+    }
+
+    /** Checkbox (HOME-22): completes, or reopens a finished one, with Undo either way. */
+    fun toggleDone(instance: TodoInstance) {
+        val status = if (instance.isDone) OccurrenceStatus.OPEN else OccurrenceStatus.DONE
+        actions.onSetStatus(instance, status) { previous ->
+            val verb = if (status == OccurrenceStatus.DONE) "Done" else "Reopened"
+            offerUndo("$verb: ${instance.todo.title}") { actions.onRestoreOccurrence(instance, previous) }
+        }
+    }
 
     HomeScreenScaffold(
         title = "To-Do",
         actions = { SyncStatusIndicator(state.syncStatus) },
+        snackbarHost = { SnackbarHost(snackbar) },
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = { adding = true },
@@ -84,7 +125,7 @@ fun TodoContent(state: TodoUiState, actions: TodoActions) {
                 actionLabel = "Add to-do",
                 onAction = { adding = true },
             )
-            else -> TodoList(state, onOpen = { editingId = it.todo.id })
+            else -> TodoList(state, onOpen = { editingId = it.todo.id }, onToggleDone = ::toggleDone)
         }
     }
 
@@ -100,12 +141,18 @@ fun TodoContent(state: TodoUiState, actions: TodoActions) {
 }
 
 @Composable
-private fun TodoList(state: TodoUiState, onOpen: (TodoInstance) -> Unit) {
+private fun TodoList(state: TodoUiState, onOpen: (TodoInstance) -> Unit, onToggleDone: (TodoInstance) -> Unit) {
     LazyColumn(Modifier.fillMaxSize()) {
         state.sections.forEach { section ->
             stickyHeader(key = "header-${section.key}") { SectionHeader(section) }
             items(section.items, key = { "${section.key}-${it.id}" }) { instance ->
-                TodoRow(instance, state, onClick = { onOpen(instance) }, Modifier.animateItem())
+                TodoRow(
+                    instance,
+                    state,
+                    onClick = { onOpen(instance) },
+                    onToggleDone = { onToggleDone(instance) },
+                    modifier = Modifier.animateItem(),
+                )
                 HorizontalDivider()
             }
         }
@@ -114,11 +161,34 @@ private fun TodoList(state: TodoUiState, onOpen: (TodoInstance) -> Unit) {
 }
 
 @Composable
-private fun TodoRow(instance: TodoInstance, state: TodoUiState, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun TodoRow(
+    instance: TodoInstance,
+    state: TodoUiState,
+    onClick: () -> Unit,
+    onToggleDone: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val overdue = instance.isOverdue(state.today)
     ListItem(
-        modifier = modifier.clickable(onClickLabel = "Edit ${instance.todo.title}", onClick = onClick),
-        headlineContent = { Text(instance.todo.title) },
+        modifier = modifier
+            .heightIn(min = 64.dp)
+            .clickable(onClickLabel = "Edit ${instance.todo.title}", onClick = onClick),
+        leadingContent = {
+            Checkbox(
+                checked = instance.isDone,
+                onCheckedChange = { onToggleDone() },
+                modifier = Modifier.semantics {
+                    contentDescription = if (instance.isDone) "Mark ${instance.todo.title} not done" else "Complete ${instance.todo.title}"
+                },
+            )
+        },
+        headlineContent = {
+            Text(
+                instance.todo.title,
+                textDecoration = if (instance.isDone) TextDecoration.LineThrough else null,
+                color = if (instance.isDone) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified,
+            )
+        },
         supportingContent = rowDetails(instance, state.today)?.let { details ->
             {
                 Text(
