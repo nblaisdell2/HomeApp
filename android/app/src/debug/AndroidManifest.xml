@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- HOME-76 phone soft-lock prototype (debug builds only). Merged into the main manifest, so
+     release builds get none of these permissions. HOME-87 moves the real thing into main. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission
+        android:name="android.permission.SCHEDULE_EXACT_ALARM"
+        android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <!-- systemExempted is the type meant for exact-alarm apps keeping an alarm going;
+         mediaPlayback is the fallback if the platform refuses it. The service records which one
+         it got. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+
+    <application>
+        <receiver
+            android:name=".alarmproto.AlarmProtoReceiver"
+            android:exported="false" />
+
+        <service
+            android:name=".alarmproto.AlarmProtoService"
+            android:exported="false"
+            android:foregroundServiceType="systemExempted|mediaPlayback" />
+
+        <!-- Opened by the full-screen intent when the phone is locked or the screen is off. -->
+        <activity
+            android:name=".alarmproto.AlarmProtoActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleInstance"
+            android:showWhenLocked="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Home"
+            android:turnScreenOn="true" />
+    </application>
+</manifest>
