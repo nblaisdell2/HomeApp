@@ -6,6 +6,7 @@ import androidx.room.Entity
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.RoomDatabase
+import androidx.room.TypeConverters
 import androidx.room.Upsert
 
 /**
@@ -15,14 +16,25 @@ import androidx.room.Upsert
  * changes; schemas are exported to app/schemas.
  */
 @Database(
-    entities = [SyncStateEntity::class, ShoppingItemEntity::class, StoreEntity::class],
-    version = 2,
+    entities = [
+        SyncStateEntity::class,
+        ShoppingItemEntity::class,
+        StoreEntity::class,
+        TodoEntity::class,
+        TodoOccurrenceEntity::class,
+        TimeBudgetEntity::class,
+    ],
+    version = 3,
     exportSchema = true,
 )
+@TypeConverters(Converters::class)
 abstract class HomeDatabase : RoomDatabase() {
     abstract fun syncStateDao(): SyncStateDao
     abstract fun shoppingItemDao(): ShoppingItemDao
     abstract fun storeDao(): StoreDao
+    abstract fun todoDao(): TodoDao
+    abstract fun todoOccurrenceDao(): TodoOccurrenceDao
+    abstract fun timeBudgetDao(): TimeBudgetDao
 
     companion object {
         const val NAME = "home.db"

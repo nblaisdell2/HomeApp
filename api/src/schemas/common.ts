@@ -16,6 +16,29 @@ export function StringEnum<const T extends readonly string[]>(values: T, options
   return Type.Unsafe<T[number]>({ type: 'string', enum: [...values], ...options })
 }
 
+/* Field builders shared by every synced entity's schemas. */
+export const modifiedAt = (description?: string) =>
+  Type.String({ format: 'date-time', ...(description ? { description } : {}) })
+
+export const version = () =>
+  Type.Integer({
+    format: 'int64',
+    description: 'Server change sequence number; increases on every accepted write',
+  })
+
+export const cursor = () =>
+  Type.Integer({
+    format: 'int64',
+    description: 'Pass as `since` on the next call to get only newer changes',
+  })
+
+export const hasMore = () => Type.Boolean({ description: 'True when more changes are available past cursor' })
+
+export const applied = () =>
+  Type.Boolean({
+    description: 'False when the server already had a newer edit; the payload is then the winning version',
+  })
+
 export const ErrorResponse = Type.Object(
   {
     statusCode: Type.Integer(),

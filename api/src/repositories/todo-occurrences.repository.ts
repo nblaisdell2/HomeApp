@@ -1,0 +1,93 @@
+import type { ClientBase, Pool, PoolClient } from 'pg'
+import type { TodoOccurrence, TodoOccurrenceUpsert } from '../schemas/todos.js'
+import { CHANGE_LOCK_KEY } from './shopping-items.repository.js'
+
+type Db = Pool | ClientBase
+
+interface Row {
+  id: string
+  todo_id: string
+  occurrence_date: string | null
+  status: TodoOccurrence['status']
+  completed_at: Date | null
+  planned_date: string | null
+  spent_minutes: number | null
+  checked_step_ids: string[]
+  modified_at: Date
+  deleted: boolean
+  version: number
+}
+
+const COLUMNS =
+  'id, todo_id, occurrence_date, status, completed_at, planned_date, spent_minutes, checked_step_ids, ' +
+  'modified_at, deleted, version'
+
+const toOccurrence = (r: Row): TodoOccurrence => ({
+  id: r.id,
+  todoId: r.todo_id,
+  ...(r.occurrence_date != null ? { occurrenceDate: r.occurrence_date } : {}),
+  status: r.status,
+  ...(r.completed_at != null ? { completedAt: r.completed_at.toISOString() } : {}),
+  ...(r.planned_date != null ? { plannedDate: r.planned_date } : {}),
+  ...(r.spent_minutes != null ? { spentMinutes: r.spent_minutes } : {}),
+  checkedStepIds: r.checked_step_ids,
+  modifiedAt: r.modified_at.toISOString(),
+  deleted: r.deleted,
+  version: r.version,
+})
+
+/** Occurrences changed after `since` (including tombstones), oldest change first. */
+export async function listOccurrenceChangesSince(db: Db, since: number, limit: number) {
+  const { rows } = await db.query<Row>(
+    `SELECT ${COLUMNS} FROM todo_occurrences WHERE version > $1 ORDER BY version LIMIT $2`,
+    [since, limit + 1],
+  )
+  const hasMore = rows.length > limit
+  const occurrences = rows.slice(0, limit).map(toOccurrence)
+  const cursor = occurrences.length ? occurrences[occurrences.length - 1]!.version : since
+  return { occurrences, cursor, hasMore }
+}
+
+/** Last-write-wins upsert of one occurrence; see upsertItem. Must run inside a transaction. */
+export async function upsertOccurrence(
+  client: PoolClient,
+  id: string,
+  input: TodoOccurrenceUpsert,
+): Promise<{ applied: boolean; occurrence: TodoOccurrence }> {
+  await client.query('SELECT pg_advisory_xact_lock($1)', [CHANGE_LOCK_KEY])
+
+  const written = await client.query<Row>(
+    `INSERT INTO todo_occurrences (id, todo_id, occurrence_date, status, completed_at, planned_date,
+                                   spent_minutes, checked_step_ids, modified_at, deleted)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+     ON CONFLICT (id) DO UPDATE
+        SET todo_id = EXCLUDED.todo_id,
+            occurrence_date = EXCLUDED.occurrence_date,
+            status = EXCLUDED.status,
+            completed_at = EXCLUDED.completed_at,
+            planned_date = EXCLUDED.planned_date,
+            spent_minutes = EXCLUDED.spent_minutes,
+            checked_step_ids = EXCLUDED.checked_step_ids,
+            modified_at = EXCLUDED.modified_at,
+            deleted = EXCLUDED.deleted,
+            version = nextval('change_seq')
+      WHERE todo_occurrences.modified_at < EXCLUDED.modified_at
+     RETURNING ${COLUMNS}`,
+    [
+      id,
+      input.todoId,
+      input.occurrenceDate ?? null,
+      input.status,
+      input.completedAt ?? null,
+      input.plannedDate ?? null,
+      input.spentMinutes ?? null,
+      JSON.stringify(input.checkedStepIds),
+      input.modifiedAt,
+      input.deleted ?? false,
+    ],
+  )
+  if (written.rows[0]) return { applied: true, occurrence: toOccurrence(written.rows[0]) }
+
+  const current = await client.query<Row>(`SELECT ${COLUMNS} FROM todo_occurrences WHERE id = $1`, [id])
+  return { applied: false, occurrence: toOccurrence(current.rows[0]!) }
+}

@@ -68,6 +68,26 @@ describe('GET /v1/events', () => {
     expect(data).toMatchObject({ entity: 'shopping_item', id })
   })
 
+  it.each([
+    ['todo', 'todos', { title: 'Read', type: 'want', enforcement: 'none', steps: [] }],
+    ['todo_occurrence', 'todo-occurrences', { todoId: randomUUID(), status: 'skipped', checkedStepIds: [] }],
+    ['time_budget', 'time-budgets', { scope: 'weekday', key: '1', minutes: 300 }],
+  ])('publishes a %s change', async (entity, path, body) => {
+    const res = await fetch(`${baseUrl}/v1/events`, { headers })
+    const id = randomUUID()
+    setTimeout(() => {
+      void fetch(`${baseUrl}/v1/${path}/${id}`, {
+        method: 'PUT',
+        headers: { ...headers, 'content-type': 'application/json' },
+        body: JSON.stringify({ ...body, modifiedAt: new Date().toISOString() }),
+      })
+    }, 100)
+    const frames = await readUntil(res, (f) => f.startsWith('event: change'))
+    const change = frames.find((f) => f.startsWith('event: change'))!
+    const data = JSON.parse(change.split('\n').find((l) => l.startsWith('data: '))!.slice(6))
+    expect(data).toMatchObject({ entity, id })
+  })
+
   it('sends heartbeat comments', async () => {
     const res = await fetch(`${baseUrl}/v1/events`, { headers })
     const frames = await readUntil(res, (f) => f.startsWith(': ping'))

@@ -8,6 +8,7 @@ import com.nblaisdell.home.BuildConfig
 import com.nblaisdell.home.data.remote.AuthInterceptor
 import com.nblaisdell.home.data.remote.generated.api.HealthApi
 import com.nblaisdell.home.data.remote.generated.api.ShoppingApi
+import com.nblaisdell.home.data.remote.generated.api.TodosApi
 import com.nblaisdell.home.data.remote.generated.infrastructure.Serializer
 import dagger.Module
 import dagger.Provides
@@ -86,6 +87,10 @@ object NetworkModule {
     @Provides
     @Singleton
     fun provideShoppingApi(retrofit: Retrofit): ShoppingApi = retrofit.create(ShoppingApi::class.java)
+
+    @Provides
+    @Singleton
+    fun provideTodosApi(retrofit: Retrofit): TodosApi = retrofit.create(TodosApi::class.java)
 
     @Provides
     @Singleton

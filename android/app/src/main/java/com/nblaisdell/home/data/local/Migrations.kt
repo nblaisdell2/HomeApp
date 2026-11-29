@@ -74,3 +74,23 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
         db.execSQL("DELETE FROM sync_state WHERE `key` = 'shopping_items.cursor'")
     }
 }
+
+/**
+ * v2 → v3 (HOME-3): the to-do tables. New tables only, so nothing to transform; their cursors
+ * start at 0 and the first sync pulls everything. DDL copied from schemas/3.json.
+ */
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        TODO_SCHEMA_V3.forEach(db::execSQL)
+    }
+}
+
+private val TODO_SCHEMA_V3 = listOf(
+    "CREATE TABLE IF NOT EXISTS `todos` (`id` TEXT NOT NULL, `title` TEXT NOT NULL, `type` TEXT NOT NULL, `notes` TEXT, `due_date` TEXT, `due_time` TEXT, `estimate_minutes` INTEGER, `enforcement` TEXT NOT NULL, `enforce_start` TEXT, `enforce_end` TEXT, `rec_freq` TEXT, `rec_interval` INTEGER, `rec_weekdays` INTEGER, `rec_month_day` INTEGER, `rec_starts_on` TEXT, `rec_ends_on` TEXT, `rec_carry_over` INTEGER NOT NULL, `weekly_target_minutes` INTEGER, `steps` TEXT NOT NULL, `modified_at` INTEGER NOT NULL, `deleted` INTEGER NOT NULL, `server_version` INTEGER, `pending_sync` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+    "CREATE INDEX IF NOT EXISTS `index_todos_pending_sync` ON `todos` (`pending_sync`)",
+    "CREATE TABLE IF NOT EXISTS `todo_occurrences` (`id` TEXT NOT NULL, `todo_id` TEXT NOT NULL, `occurrence_date` TEXT, `status` TEXT NOT NULL, `completed_at` INTEGER, `planned_date` TEXT, `spent_minutes` INTEGER, `checked_step_ids` TEXT NOT NULL, `modified_at` INTEGER NOT NULL, `deleted` INTEGER NOT NULL, `server_version` INTEGER, `pending_sync` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+    "CREATE INDEX IF NOT EXISTS `index_todo_occurrences_pending_sync` ON `todo_occurrences` (`pending_sync`)",
+    "CREATE INDEX IF NOT EXISTS `index_todo_occurrences_todo_id` ON `todo_occurrences` (`todo_id`)",
+    "CREATE TABLE IF NOT EXISTS `time_budgets` (`id` TEXT NOT NULL, `scope` TEXT NOT NULL, `key` TEXT NOT NULL, `minutes` INTEGER NOT NULL, `modified_at` INTEGER NOT NULL, `deleted` INTEGER NOT NULL, `server_version` INTEGER, `pending_sync` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+    "CREATE INDEX IF NOT EXISTS `index_time_budgets_pending_sync` ON `time_budgets` (`pending_sync`)",
+)

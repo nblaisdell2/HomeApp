@@ -10,6 +10,7 @@ import {
   StoreUpsert,
   StoreUpsertResult,
 } from '../schemas/shopping.js'
+import { todoSchemas } from '../schemas/todos.js'
 
 /** Registers shared schemas app-wide so routes can $ref them and the OpenAPI spec names them. */
 export default fp(
@@ -26,6 +27,7 @@ export default fp(
       StoreUpsert,
       StoreUpsertResult,
       StoreChanges,
+      ...todoSchemas,
     ]) {
       app.addSchema(schema)
     }

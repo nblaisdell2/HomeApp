@@ -13,7 +13,7 @@ import java.time.Instant
  * The local copy is kept only when it has an edit that hasn't been uploaded yet *and* that edit
  * is newer than the server's; it will win on the server too once it uploads.
  */
-private fun keepLocal(pending: Boolean, localModifiedAt: Long, serverModifiedAt: String) =
+internal fun keepLocal(pending: Boolean, localModifiedAt: Long, serverModifiedAt: String) =
     pending && localModifiedAt > parseInstant(serverModifiedAt)
 
 /** Returns the entity to write, or null to keep the local copy. */

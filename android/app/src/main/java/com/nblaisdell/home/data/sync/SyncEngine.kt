@@ -3,9 +3,13 @@ package com.nblaisdell.home.data.sync
 import com.nblaisdell.home.data.local.ShoppingItemDao
 import com.nblaisdell.home.data.local.StoreDao
 import com.nblaisdell.home.data.local.SyncStateDao
+import com.nblaisdell.home.data.local.TimeBudgetDao
+import com.nblaisdell.home.data.local.TodoDao
+import com.nblaisdell.home.data.local.TodoOccurrenceDao
 import com.nblaisdell.home.data.local.TransactionRunner
 import com.nblaisdell.home.data.remote.ApiException
 import com.nblaisdell.home.data.remote.generated.api.ShoppingApi
+import com.nblaisdell.home.data.remote.generated.api.TodosApi
 import java.io.IOException
 import javax.inject.Inject
 import kotlin.coroutines.cancellation.CancellationException
@@ -22,7 +26,8 @@ sealed interface SyncResult {
  * since the last pull. Safe to run repeatedly; the server ignores stale uploads and re-pulled
  * rows merge to the same result.
  *
- * Tables are pushed in [syncs] order (stores before the items that point at them), and all
+ * Tables are pushed in [syncs] order (stores before the items that point at them, to-dos before
+ * their occurrences), and all
  * pushes happen before any pull, so a pull never overwrites an edit that was about to upload.
  * After pulling, stores with the same name are merged ([StoreMerger]).
  */
@@ -34,14 +39,21 @@ class SyncEngine internal constructor(
     @Inject
     constructor(
         api: ShoppingApi,
+        todosApi: TodosApi,
         storeDao: StoreDao,
         itemDao: ShoppingItemDao,
+        todoDao: TodoDao,
+        occurrenceDao: TodoOccurrenceDao,
+        budgetDao: TimeBudgetDao,
         syncStateDao: SyncStateDao,
         transaction: TransactionRunner,
     ) : this(
         listOf(
             StoreSync(api, storeDao, syncStateDao, transaction),
             ShoppingItemSync(api, itemDao, syncStateDao, transaction),
+            TodoSync(todosApi, todoDao, syncStateDao, transaction),
+            TodoOccurrenceSync(todosApi, occurrenceDao, syncStateDao, transaction),
+            TimeBudgetSync(todosApi, budgetDao, syncStateDao, transaction),
         ),
         StoreMerger(storeDao, itemDao, transaction),
     )

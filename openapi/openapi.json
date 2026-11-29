@@ -332,6 +332,609 @@
             "description": "True when more changes are available past cursor"
           }
         }
+      },
+      "TodoType": {
+        "type": "string",
+        "enum": [
+          "need",
+          "have",
+          "want"
+        ],
+        "description": "Need to do, have to do, or want to do"
+      },
+      "EnforcementLevel": {
+        "type": "string",
+        "enum": [
+          "none",
+          "reminder",
+          "alarm",
+          "blocking"
+        ],
+        "description": "How hard the app pushes for this to-do (enforced by the Alarms epic, HOME-4)"
+      },
+      "RecurrenceFrequency": {
+        "type": "string",
+        "enum": [
+          "daily",
+          "weekly",
+          "monthly"
+        ],
+        "description": "Repeat unit"
+      },
+      "OccurrenceStatus": {
+        "type": "string",
+        "enum": [
+          "open",
+          "done",
+          "skipped"
+        ],
+        "description": "State of one occurrence"
+      },
+      "TimeBudgetScope": {
+        "type": "string",
+        "enum": [
+          "weekday",
+          "date",
+          "type"
+        ],
+        "description": "weekday: hours available on an ISO weekday (key 1-7); date: override for one day (key YYYY-MM-DD); type: weekly target for a to-do type (key need|have|want)"
+      },
+      "TodoRecurrence": {
+        "type": "object",
+        "required": [
+          "freq",
+          "interval",
+          "startsOn",
+          "carryOver"
+        ],
+        "properties": {
+          "freq": {
+            "$ref": "#/components/schemas/RecurrenceFrequency"
+          },
+          "interval": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 365,
+            "description": "Every N days, weeks or months"
+          },
+          "weekdays": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 127,
+            "description": "Weekly only: bitmask, Mon = 1, Tue = 2 ... Sun = 64"
+          },
+          "monthDay": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 31,
+            "description": "Monthly only: day of month, clamped to short months"
+          },
+          "startsOn": {
+            "type": "string",
+            "format": "date",
+            "description": "First possible occurrence; intervals count from here"
+          },
+          "endsOn": {
+            "type": "string",
+            "format": "date",
+            "description": "Last possible occurrence"
+          },
+          "carryOver": {
+            "type": "boolean",
+            "description": "True: a missed occurrence stays open until done or skipped. False: only the latest shows."
+          }
+        }
+      },
+      "TodoStep": {
+        "type": "object",
+        "required": [
+          "id",
+          "title"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        }
+      },
+      "Todo": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "type",
+          "enforcement",
+          "steps",
+          "modifiedAt",
+          "deleted",
+          "version"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Client-generated UUID"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "type": {
+            "$ref": "#/components/schemas/TodoType"
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "dueDate": {
+            "type": "string",
+            "format": "date",
+            "description": "One-off to-dos: the day it is due"
+          },
+          "dueTime": {
+            "type": "string",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "description": "Time of day it is due; for recurring to-dos, every occurrence (local HH:mm)"
+          },
+          "estimateMinutes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1440,
+            "description": "How long it takes, in minutes"
+          },
+          "enforcement": {
+            "$ref": "#/components/schemas/EnforcementLevel"
+          },
+          "enforceStart": {
+            "type": "string",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "description": "Start of the enforcement window (local HH:mm)"
+          },
+          "enforceEnd": {
+            "type": "string",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "description": "End of the enforcement window; before start means it crosses midnight (local HH:mm)"
+          },
+          "recurrence": {
+            "$ref": "#/components/schemas/TodoRecurrence"
+          },
+          "weeklyTargetMinutes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10080,
+            "description": "Recurring only: weekly time target, in minutes"
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TodoStep"
+            },
+            "maxItems": 50,
+            "description": "Checklist; checked state is per occurrence"
+          },
+          "modifiedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the to-do was last edited on a device; used for last-write-wins"
+          },
+          "deleted": {
+            "type": "boolean",
+            "description": "Tombstone: true once the to-do has been removed"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Server change sequence number; increases on every accepted write"
+          }
+        }
+      },
+      "TodoUpsert": {
+        "type": "object",
+        "required": [
+          "title",
+          "type",
+          "enforcement",
+          "steps",
+          "modifiedAt"
+        ],
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "type": {
+            "$ref": "#/components/schemas/TodoType"
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "dueDate": {
+            "type": "string",
+            "format": "date",
+            "description": "One-off to-dos: the day it is due"
+          },
+          "dueTime": {
+            "type": "string",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "description": "Time of day it is due; for recurring to-dos, every occurrence (local HH:mm)"
+          },
+          "estimateMinutes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1440,
+            "description": "How long it takes, in minutes"
+          },
+          "enforcement": {
+            "$ref": "#/components/schemas/EnforcementLevel"
+          },
+          "enforceStart": {
+            "type": "string",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "description": "Start of the enforcement window (local HH:mm)"
+          },
+          "enforceEnd": {
+            "type": "string",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "description": "End of the enforcement window; before start means it crosses midnight (local HH:mm)"
+          },
+          "recurrence": {
+            "$ref": "#/components/schemas/TodoRecurrence"
+          },
+          "weeklyTargetMinutes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10080,
+            "description": "Recurring only: weekly time target, in minutes"
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TodoStep"
+            },
+            "maxItems": 50,
+            "description": "Checklist; checked state is per occurrence"
+          },
+          "modifiedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "deleted": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
+      "TodoUpsertResult": {
+        "type": "object",
+        "required": [
+          "applied",
+          "todo"
+        ],
+        "properties": {
+          "applied": {
+            "type": "boolean",
+            "description": "False when the server already had a newer edit; the payload is then the winning version"
+          },
+          "todo": {
+            "$ref": "#/components/schemas/Todo"
+          }
+        }
+      },
+      "TodoChanges": {
+        "type": "object",
+        "required": [
+          "todos",
+          "cursor",
+          "hasMore"
+        ],
+        "properties": {
+          "todos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Todo"
+            }
+          },
+          "cursor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Pass as `since` on the next call to get only newer changes"
+          },
+          "hasMore": {
+            "type": "boolean",
+            "description": "True when more changes are available past cursor"
+          }
+        }
+      },
+      "TodoOccurrence": {
+        "type": "object",
+        "required": [
+          "id",
+          "todoId",
+          "status",
+          "checkedStepIds",
+          "modifiedAt",
+          "deleted",
+          "version"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Derived on the device from the to-do id and date"
+          },
+          "todoId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "occurrenceDate": {
+            "type": "string",
+            "format": "date",
+            "description": "Scheduled day of this occurrence; omitted for a one-off to-do"
+          },
+          "status": {
+            "$ref": "#/components/schemas/OccurrenceStatus"
+          },
+          "completedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "plannedDate": {
+            "type": "string",
+            "format": "date",
+            "description": "Day it was planned for, when moved off its scheduled day"
+          },
+          "spentMinutes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1440,
+            "description": "Time counted toward targets, set when completed, in minutes"
+          },
+          "checkedStepIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "maxItems": 50
+          },
+          "modifiedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the occurrence was last changed on a device; used for last-write-wins"
+          },
+          "deleted": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Server change sequence number; increases on every accepted write"
+          }
+        }
+      },
+      "TodoOccurrenceUpsert": {
+        "type": "object",
+        "required": [
+          "todoId",
+          "status",
+          "checkedStepIds",
+          "modifiedAt"
+        ],
+        "properties": {
+          "todoId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "occurrenceDate": {
+            "type": "string",
+            "format": "date",
+            "description": "Scheduled day of this occurrence; omitted for a one-off to-do"
+          },
+          "status": {
+            "$ref": "#/components/schemas/OccurrenceStatus"
+          },
+          "completedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "plannedDate": {
+            "type": "string",
+            "format": "date",
+            "description": "Day it was planned for, when moved off its scheduled day"
+          },
+          "spentMinutes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1440,
+            "description": "Time counted toward targets, set when completed, in minutes"
+          },
+          "checkedStepIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "maxItems": 50
+          },
+          "modifiedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "deleted": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
+      "TodoOccurrenceUpsertResult": {
+        "type": "object",
+        "required": [
+          "applied",
+          "occurrence"
+        ],
+        "properties": {
+          "applied": {
+            "type": "boolean",
+            "description": "False when the server already had a newer edit; the payload is then the winning version"
+          },
+          "occurrence": {
+            "$ref": "#/components/schemas/TodoOccurrence"
+          }
+        }
+      },
+      "TodoOccurrenceChanges": {
+        "type": "object",
+        "required": [
+          "occurrences",
+          "cursor",
+          "hasMore"
+        ],
+        "properties": {
+          "occurrences": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TodoOccurrence"
+            }
+          },
+          "cursor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Pass as `since` on the next call to get only newer changes"
+          },
+          "hasMore": {
+            "type": "boolean",
+            "description": "True when more changes are available past cursor"
+          }
+        }
+      },
+      "TimeBudget": {
+        "type": "object",
+        "required": [
+          "id",
+          "scope",
+          "key",
+          "minutes",
+          "modifiedAt",
+          "deleted",
+          "version"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Derived on the device from scope and key"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/TimeBudgetScope"
+          },
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 10
+          },
+          "minutes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1440,
+            "description": "Hours available (weekday/date) or weekly target (type), in minutes"
+          },
+          "modifiedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the budget was last changed on a device; used for last-write-wins"
+          },
+          "deleted": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Server change sequence number; increases on every accepted write"
+          }
+        }
+      },
+      "TimeBudgetUpsert": {
+        "type": "object",
+        "required": [
+          "scope",
+          "key",
+          "minutes",
+          "modifiedAt"
+        ],
+        "properties": {
+          "scope": {
+            "$ref": "#/components/schemas/TimeBudgetScope"
+          },
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 10
+          },
+          "minutes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1440,
+            "description": "Hours available (weekday/date) or weekly target (type), in minutes"
+          },
+          "modifiedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "deleted": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
+      "TimeBudgetUpsertResult": {
+        "type": "object",
+        "required": [
+          "applied",
+          "budget"
+        ],
+        "properties": {
+          "applied": {
+            "type": "boolean",
+            "description": "False when the server already had a newer edit; the payload is then the winning version"
+          },
+          "budget": {
+            "$ref": "#/components/schemas/TimeBudget"
+          }
+        }
+      },
+      "TimeBudgetChanges": {
+        "type": "object",
+        "required": [
+          "budgets",
+          "cursor",
+          "hasMore"
+        ],
+        "properties": {
+          "budgets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TimeBudget"
+            }
+          },
+          "cursor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Pass as `since` on the next call to get only newer changes"
+          },
+          "hasMore": {
+            "type": "boolean",
+            "description": "True when more changes are available past cursor"
+          }
+        }
       }
     }
   },
@@ -632,6 +1235,390 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/StoreUpsertResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/todos": {
+      "get": {
+        "operationId": "listTodoChanges",
+        "summary": "To-dos changed since a cursor (use since=0 for everything)",
+        "tags": [
+          "todos"
+        ],
+        "description": "Returns to-dos, including deleted tombstones, whose version is greater than `since`. Keep calling with the returned cursor while hasMore is true.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0,
+              "default": 0
+            },
+            "in": "query",
+            "name": "since",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "default": 500
+            },
+            "in": "query",
+            "name": "limit",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TodoChanges"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/todos/{id}": {
+      "put": {
+        "operationId": "upsertTodo",
+        "summary": "Create, update or delete (deleted=true) a to-do; last write wins",
+        "tags": [
+          "todos"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TodoUpsert"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TodoUpsertResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/todo-occurrences": {
+      "get": {
+        "operationId": "listTodoOccurrenceChanges",
+        "summary": "To-do occurrences changed since a cursor (use since=0 for everything)",
+        "tags": [
+          "todos"
+        ],
+        "description": "Returns occurrences (done, skipped, planned or partly checked instances of a to-do), including tombstones, whose version is greater than `since`.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0,
+              "default": 0
+            },
+            "in": "query",
+            "name": "since",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "default": 500
+            },
+            "in": "query",
+            "name": "limit",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TodoOccurrenceChanges"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/todo-occurrences/{id}": {
+      "put": {
+        "operationId": "upsertTodoOccurrence",
+        "summary": "Record the state of one occurrence of a to-do; last write wins",
+        "tags": [
+          "todos"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TodoOccurrenceUpsert"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TodoOccurrenceUpsertResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/time-budgets": {
+      "get": {
+        "operationId": "listTimeBudgetChanges",
+        "summary": "Time budgets changed since a cursor (use since=0 for everything)",
+        "tags": [
+          "todos"
+        ],
+        "description": "Hours available per weekday, per-date overrides and weekly targets per to-do type, including tombstones, whose version is greater than `since`.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0,
+              "default": 0
+            },
+            "in": "query",
+            "name": "since",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "default": 500
+            },
+            "in": "query",
+            "name": "limit",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimeBudgetChanges"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/time-budgets/{id}": {
+      "put": {
+        "operationId": "upsertTimeBudget",
+        "summary": "Set or remove (deleted=true) a time budget; last write wins",
+        "tags": [
+          "todos"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TimeBudgetUpsert"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimeBudgetUpsertResult"
                 }
               }
             }

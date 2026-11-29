@@ -3,6 +3,9 @@ import health from './health.js'
 import shoppingItems from './shopping-items/index.js'
 import stores from './stores/index.js'
 import events from './events/index.js'
+import todos from './todos/index.js'
+import todoOccurrences from './todo-occurrences/index.js'
+import timeBudgets from './time-budgets/index.js'
 
 /**
  * Everything under /v1 requires a device API key. The hook is added inside this
@@ -14,6 +17,9 @@ const v1: FastifyPluginAsync = async (app) => {
   await app.register(health)
   await app.register(shoppingItems, { prefix: '/shopping-items' })
   await app.register(stores, { prefix: '/stores' })
+  await app.register(todos, { prefix: '/todos' })
+  await app.register(todoOccurrences, { prefix: '/todo-occurrences' })
+  await app.register(timeBudgets, { prefix: '/time-budgets' })
   await app.register(events, { prefix: '/events' })
 }
 

@@ -36,7 +36,13 @@ class SyncEngineTest {
     private val storeDao = FakeStoreDao()
     private val syncState = FakeSyncStateDao()
     private val server = FakeServer()
-    private val engine = SyncEngine(server, storeDao, dao, syncState, NoTransaction)
+    private val engine = SyncEngine(
+        listOf(
+            StoreSync(server, storeDao, syncState, NoTransaction),
+            ShoppingItemSync(server, dao, syncState, NoTransaction),
+        ),
+        StoreMerger(storeDao, dao, NoTransaction),
+    )
 
     private val idA = UUID.randomUUID()
     private val storeA = UUID.randomUUID()

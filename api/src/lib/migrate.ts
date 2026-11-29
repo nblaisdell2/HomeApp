@@ -8,12 +8,13 @@ export async function runMigrations(
   databaseUrl: string,
   direction: 'up' | 'down' = 'up',
   log: (msg: string) => void = console.log,
+  downCount = 1,
 ) {
   return runner({
     databaseUrl,
     dir: MIGRATIONS_DIR,
     direction,
-    count: direction === 'up' ? Infinity : 1,
+    count: direction === 'up' ? Infinity : downCount,
     migrationsTable: 'pgmigrations',
     log,
   })
