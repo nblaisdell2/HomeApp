@@ -375,9 +375,11 @@
         "enum": [
           "weekday",
           "date",
-          "type"
+          "type",
+          "day_start",
+          "day_end"
         ],
-        "description": "weekday: hours available on an ISO weekday (key 1-7); date: override for one day (key YYYY-MM-DD); type: weekly target for a to-do type (key need|have|want)"
+        "description": "weekday: hours available on an ISO weekday (key 1-7); date: override for one day (key YYYY-MM-DD); type: weekly target for a to-do type (key need|have|want); day_start / day_end: where the week grid shows that ISO weekday starting and ending, in minutes from midnight (key 1-7)"
       },
       "TodoRecurrence": {
         "type": "object",
@@ -1248,6 +1250,173 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/EnforcementPause"
+            }
+          },
+          "cursor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Pass as `since` on the next call to get only newer changes"
+          },
+          "hasMore": {
+            "type": "boolean",
+            "description": "True when more changes are available past cursor"
+          }
+        }
+      },
+      "PlannedBlock": {
+        "type": "object",
+        "required": [
+          "id",
+          "todoId",
+          "template",
+          "startMinute",
+          "minutes",
+          "modifiedAt",
+          "deleted",
+          "version"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Client-generated UUID"
+          },
+          "todoId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "occurrenceDate": {
+            "type": "string",
+            "format": "date",
+            "description": "The occurrence it plans (absent for a one-off, whose occurrence has no date)"
+          },
+          "template": {
+            "type": "boolean",
+            "description": "True: part of the saved typical week (has weekday). False: a plan for a date"
+          },
+          "date": {
+            "type": "string",
+            "format": "date",
+            "description": "The day it is planned on (plan rows only)"
+          },
+          "weekday": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 7,
+            "description": "ISO weekday (template rows only)"
+          },
+          "startMinute": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1439,
+            "description": "Start, in minutes from local midnight"
+          },
+          "minutes": {
+            "type": "integer",
+            "minimum": 5,
+            "maximum": 1440,
+            "description": "Length; a block ends by midnight"
+          },
+          "modifiedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the block was last changed on a device; used for last-write-wins"
+          },
+          "deleted": {
+            "type": "boolean",
+            "description": "Tombstone: true once the block is removed from the plan"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Server change sequence number; increases on every accepted write"
+          }
+        }
+      },
+      "PlannedBlockUpsert": {
+        "type": "object",
+        "required": [
+          "todoId",
+          "template",
+          "startMinute",
+          "minutes",
+          "modifiedAt"
+        ],
+        "properties": {
+          "todoId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "occurrenceDate": {
+            "type": "string",
+            "format": "date",
+            "description": "The occurrence it plans (absent for a one-off, whose occurrence has no date)"
+          },
+          "template": {
+            "type": "boolean",
+            "description": "True: part of the saved typical week (has weekday). False: a plan for a date"
+          },
+          "date": {
+            "type": "string",
+            "format": "date",
+            "description": "The day it is planned on (plan rows only)"
+          },
+          "weekday": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 7,
+            "description": "ISO weekday (template rows only)"
+          },
+          "startMinute": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1439,
+            "description": "Start, in minutes from local midnight"
+          },
+          "minutes": {
+            "type": "integer",
+            "minimum": 5,
+            "maximum": 1440,
+            "description": "Length; a block ends by midnight"
+          },
+          "modifiedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "deleted": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
+      "PlannedBlockUpsertResult": {
+        "type": "object",
+        "required": [
+          "applied",
+          "block"
+        ],
+        "properties": {
+          "applied": {
+            "type": "boolean",
+            "description": "False when the server already had a newer edit; the payload is then the winning version"
+          },
+          "block": {
+            "$ref": "#/components/schemas/PlannedBlock"
+          }
+        }
+      },
+      "PlannedBlockChanges": {
+        "type": "object",
+        "required": [
+          "blocks",
+          "cursor",
+          "hasMore"
+        ],
+        "properties": {
+          "blocks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlannedBlock"
             }
           },
           "cursor": {
@@ -2202,6 +2371,134 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/EnforcementPauseUpsertResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/planned-blocks": {
+      "get": {
+        "operationId": "listPlannedBlockChanges",
+        "summary": "Planned blocks changed since a cursor (use since=0 for everything)",
+        "tags": [
+          "todos"
+        ],
+        "description": "Returns blocks on the week plan and the saved typical week, including removed tombstones, whose version is greater than `since`. Keep calling with the returned cursor while hasMore is true.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0,
+              "default": 0
+            },
+            "in": "query",
+            "name": "since",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "default": 500
+            },
+            "in": "query",
+            "name": "limit",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlannedBlockChanges"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/planned-blocks/{id}": {
+      "put": {
+        "operationId": "upsertPlannedBlock",
+        "summary": "Place, move, resize or remove (deleted=true) a planned block; last write wins",
+        "tags": [
+          "todos"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlannedBlockUpsert"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlannedBlockUpsertResult"
                 }
               }
             }
