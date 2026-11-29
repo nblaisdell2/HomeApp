@@ -1,5 +1,6 @@
 package com.nblaisdell.home.ui.screens.todo
 
+import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -76,7 +77,7 @@ import com.nblaisdell.home.ui.components.SyncStatusIndicator
 import com.nblaisdell.home.ui.theme.HomeTheme
 
 @Composable
-fun TodoScreen(onOpenHours: () -> Unit = {}, viewModel: TodoViewModel = hiltViewModel()) {
+fun TodoScreen(onOpenHours: () -> Unit = {}, onOpenAlarms: () -> Unit = {}, viewModel: TodoViewModel = hiltViewModel()) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     TodoContent(
         state,
@@ -90,6 +91,7 @@ fun TodoScreen(onOpenHours: () -> Unit = {}, viewModel: TodoViewModel = hiltView
             historyFor = viewModel::history,
             onToggleStep = viewModel::toggleStep,
             onSelectTab = viewModel::selectTab,
+            onOpenAlarms = onOpenAlarms,
             plan = PlanActions(
                 onSelectDay = viewModel::selectPlanDay,
                 onPlanOn = viewModel::planOn,
@@ -113,6 +115,8 @@ data class TodoActions(
     val historyFor: (todoId: String) -> Flow<List<TodoOccurrenceEntity>> = { emptyFlow() },
     val onToggleStep: (TodoInstance, stepId: String, (TodoOccurrenceEntity?) -> Unit) -> Unit = { _, _, _ -> },
     val onSelectTab: (TodoTab) -> Unit = {},
+    /** Opens the Alarms screen (HOME-30). */
+    val onOpenAlarms: () -> Unit = {},
     val plan: PlanActions = PlanActions(),
 )
 
@@ -167,7 +171,10 @@ fun TodoContent(state: TodoUiState, actions: TodoActions) {
 
     HomeScreenScaffold(
         title = "To-Do",
-        actions = { SyncStatusIndicator(state.syncStatus) },
+        actions = {
+            SyncStatusIndicator(state.syncStatus)
+            IconButton(onClick = actions.onOpenAlarms) { Icon(Icons.Outlined.Alarm, contentDescription = "Alarms") }
+        },
         snackbarHost = { SnackbarHost(snackbar) },
         floatingActionButton = {
             if (state.tab == TodoTab.LIST) {

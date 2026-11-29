@@ -3,6 +3,7 @@ package com.nblaisdell.home.ui.screens.settings
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -20,7 +21,7 @@ import com.nblaisdell.home.ui.components.rememberEnforcementReadiness
  * off because "Display over other apps" isn't granted.
  */
 @Composable
-fun AlarmsCard() {
+fun AlarmsCard(onManage: () -> Unit) {
     val context = LocalContext.current
     val remembered = rememberEnforcementReadiness() ?: return
     var readiness by remember(remembered) { mutableStateOf(remembered) }
@@ -37,5 +38,6 @@ fun AlarmsCard() {
             color = if (readiness.overlay) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
         )
         EnforcementPermissions(readiness, onChanged = { readiness = EnforcementReadiness.of(context) })
+        OutlinedButton(onClick = onManage) { Text("Manage alarms") }
     }
 }
