@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Tab
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -73,7 +75,7 @@ import com.nblaisdell.home.ui.components.SyncStatusIndicator
 import com.nblaisdell.home.ui.theme.HomeTheme
 
 @Composable
-fun TodoScreen(viewModel: TodoViewModel = hiltViewModel()) {
+fun TodoScreen(onOpenHours: () -> Unit = {}, viewModel: TodoViewModel = hiltViewModel()) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     TodoContent(
         state,
@@ -86,6 +88,13 @@ fun TodoScreen(viewModel: TodoViewModel = hiltViewModel()) {
             onRestoreOccurrence = viewModel::restoreOccurrence,
             historyFor = viewModel::history,
             onToggleStep = viewModel::toggleStep,
+            onSelectTab = viewModel::selectTab,
+            plan = PlanActions(
+                onSelectDay = viewModel::selectPlanDay,
+                onPlanOn = viewModel::planOn,
+                onSetDayMinutes = viewModel::setDayMinutes,
+                onOpenHours = onOpenHours,
+            ),
         ),
     )
 }
@@ -102,6 +111,8 @@ data class TodoActions(
     /** Done and skipped occurrences of one to-do, newest first (HOME-72). */
     val historyFor: (todoId: String) -> Flow<List<TodoOccurrenceEntity>> = { emptyFlow() },
     val onToggleStep: (TodoInstance, stepId: String, (TodoOccurrenceEntity?) -> Unit) -> Unit = { _, _, _ -> },
+    val onSelectTab: (TodoTab) -> Unit = {},
+    val plan: PlanActions = PlanActions(),
 )
 
 @Composable
@@ -158,29 +169,39 @@ fun TodoContent(state: TodoUiState, actions: TodoActions) {
         actions = { SyncStatusIndicator(state.syncStatus) },
         snackbarHost = { SnackbarHost(snackbar) },
         floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = { adding = true },
-                icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-                text = { Text("Add to-do") },
-            )
+            if (state.tab == TodoTab.LIST) {
+                ExtendedFloatingActionButton(
+                    onClick = { adding = true },
+                    icon = { Icon(Icons.Filled.Add, contentDescription = null) },
+                    text = { Text("Add to-do") },
+                )
+            }
         },
     ) {
-        when {
-            state.loading -> LoadingState()
-            state.isEmpty -> EmptyState(
-                title = "Nothing to do",
-                message = "To-dos added here show up on your other device too.",
-                icon = Icons.Outlined.Checklist,
-                actionLabel = "Add to-do",
-                onAction = { adding = true },
-            )
-            else -> TodoList(
-                state,
-                onOpen = { editingId = it.todo.id },
-                onToggleDone = ::toggleDone,
-                onToggleStep = ::toggleStep,
-                onSwipe = { if (it.recurring) skipWithUndo(it) else deleteWithUndo(it.todo) },
-            )
+        Column(Modifier.fillMaxSize()) {
+            PrimaryTabRow(selectedTabIndex = state.tab.ordinal) {
+                Tab(selected = state.tab == TodoTab.LIST, onClick = { actions.onSelectTab(TodoTab.LIST) }, text = { Text("List") })
+                Tab(selected = state.tab == TodoTab.PLAN, onClick = { actions.onSelectTab(TodoTab.PLAN) }, text = { Text("Plan") })
+            }
+            when {
+                state.loading -> LoadingState()
+                state.tab == TodoTab.PLAN && state.plan != null ->
+                    PlanTab(state.today, state.planDay, state.plan, state.budgets, actions.plan)
+                state.isEmpty -> EmptyState(
+                    title = "Nothing to do",
+                    message = "To-dos added here show up on your other device too.",
+                    icon = Icons.Outlined.Checklist,
+                    actionLabel = "Add to-do",
+                    onAction = { adding = true },
+                )
+                else -> TodoList(
+                    state,
+                    onOpen = { editingId = it.todo.id },
+                    onToggleDone = ::toggleDone,
+                    onToggleStep = ::toggleStep,
+                    onSwipe = { if (it.recurring) skipWithUndo(it) else deleteWithUndo(it.todo) },
+                )
+            }
         }
     }
 

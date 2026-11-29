@@ -63,20 +63,25 @@ internal fun DateChip(
         onClear = if (clearable && value != null) ({ onChange(null) }) else null,
         modifier = modifier,
     )
-    if (open) {
-        val state = rememberDatePickerState(initialSelectedDateMillis = (value ?: LocalDate.now()).let(::dateToUtcMillis))
-        DatePickerDialog(
-            onDismissRequest = { open = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    state.selectedDateMillis?.let { onChange(utcMillisToDate(it)) }
-                    open = false
-                }) { Text("OK") }
-            },
-            dismissButton = { TextButton(onClick = { open = false }) { Text("Cancel") } },
-        ) {
-            DatePicker(state = state)
-        }
+    if (open) DatePickerModal(value ?: LocalDate.now(), onPick = onChange, onDismiss = { open = false })
+}
+
+/** A date picker dialog starting on [initial]; [onPick] gets the chosen local date. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun DatePickerModal(initial: LocalDate, onPick: (LocalDate) -> Unit, onDismiss: () -> Unit, confirmLabel: String = "OK") {
+    val state = rememberDatePickerState(initialSelectedDateMillis = dateToUtcMillis(initial))
+    DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(onClick = {
+                state.selectedDateMillis?.let { onPick(utcMillisToDate(it)) }
+                onDismiss()
+            }) { Text(confirmLabel) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    ) {
+        DatePicker(state = state)
     }
 }
 

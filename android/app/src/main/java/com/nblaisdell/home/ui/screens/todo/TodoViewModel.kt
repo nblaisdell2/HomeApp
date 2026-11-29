@@ -3,7 +3,13 @@ package com.nblaisdell.home.ui.screens.todo
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.nblaisdell.home.data.local.TimeBudgetEntity
+import com.nblaisdell.home.data.local.TodoEntity
 import com.nblaisdell.home.data.local.TodoOccurrenceEntity
+import com.nblaisdell.home.data.repository.TimeBudgetRepository
+import com.nblaisdell.home.data.todo.Plan
+import com.nblaisdell.home.data.todo.planFor
+import com.nblaisdell.home.data.todo.weekOf
 import com.nblaisdell.home.data.repository.TodoDraft
 import com.nblaisdell.home.data.repository.TodoRepository
 import com.nblaisdell.home.data.sync.SyncStatus
@@ -28,29 +34,78 @@ data class TodoUiState(
     val sections: List<TodoSection> = emptyList(),
     val syncStatus: SyncStatus = SyncStatus.Syncing,
     val zone: ZoneId = ZoneId.systemDefault(),
+    val tab: TodoTab = TodoTab.LIST,
+    /** The plan's day, or null for the week view (HOME-78). */
+    val planDay: LocalDate? = null,
+    val plan: Plan? = null,
+    val budgets: List<TimeBudgetEntity> = emptyList(),
 ) {
     val isEmpty: Boolean get() = sections.isEmpty()
 }
+
+enum class TodoTab { LIST, PLAN }
 
 /** The To-Do screen (HOME-3). */
 @HiltViewModel
 class TodoViewModel @Inject constructor(
     private val repository: TodoRepository,
+    private val budgetRepository: TimeBudgetRepository,
     private val today: Today,
     private val savedState: SavedStateHandle,
     tracker: SyncStatusTracker,
 ) : ViewModel() {
 
+    private val tab = savedState.getStateFlow(KEY_TAB, TodoTab.LIST.name)
+
+    /** The plan's selected day as text ("" = this week, unset = today), so it survives process death. */
+    private val planDay = savedState.getStateFlow<String?>(KEY_DAY, null)
+
+    private val data = combine(repository.todos, repository.occurrences, budgetRepository.budgets, today.date, tracker.status) {
+            todos, occurrences, budgets, date, status ->
+        Snapshot(todos, occurrences, budgets, date, status)
+    }
+
     val uiState: StateFlow<TodoUiState> =
-        combine(repository.todos, repository.occurrences, today.date, tracker.status) { todos, occurrences, date, status ->
+        combine(data, tab, planDay) { d, tabName, dayText ->
+            val day = when (dayText) {
+                null -> d.date
+                "" -> null
+                else -> LocalDate.parse(dayText)
+            }
+            val selectedTab = TodoTab.valueOf(tabName)
             TodoUiState(
                 loading = false,
-                today = date,
-                sections = listSections(todos, occurrences, date, today.zone),
-                syncStatus = status,
+                today = d.date,
+                sections = listSections(d.todos, d.occurrences, d.date, today.zone),
+                syncStatus = d.status,
                 zone = today.zone,
+                tab = selectedTab,
+                planDay = day,
+                plan = if (selectedTab == TodoTab.PLAN) {
+                    planFor(day?.let(::listOf) ?: weekOf(d.date), d.date, d.todos, d.occurrences, d.budgets, today.zone)
+                } else null,
+                budgets = d.budgets,
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TodoUiState())
+
+    fun selectTab(tab: TodoTab) {
+        savedState[KEY_TAB] = tab.name
+    }
+
+    /** Shows one day of the plan, or the week when null. */
+    fun selectPlanDay(day: LocalDate?) {
+        savedState[KEY_DAY] = day?.toString() ?: ""
+    }
+
+    /** Plans an occurrence for [day] (HOME-78), or back on its own day when null. */
+    fun planOn(instance: TodoInstance, day: LocalDate?) {
+        viewModelScope.launch { repository.planOn(instance, day) }
+    }
+
+    /** Overrides the hours available on one date, or removes the override when null. */
+    fun setDayMinutes(date: LocalDate, minutes: Int?) {
+        viewModelScope.launch { budgetRepository.setDate(date, minutes) }
+    }
 
     fun add(draft: TodoDraft) {
         if (draft.title.isBlank()) return
@@ -89,5 +144,18 @@ class TodoViewModel @Inject constructor(
     /** Undo for any change to an occurrence. */
     fun restoreOccurrence(instance: TodoInstance, previous: TodoOccurrenceEntity?) {
         viewModelScope.launch { repository.restoreOccurrence(instance, previous) }
+    }
+
+    private data class Snapshot(
+        val todos: List<TodoEntity>,
+        val occurrences: List<TodoOccurrenceEntity>,
+        val budgets: List<TimeBudgetEntity>,
+        val date: LocalDate,
+        val status: SyncStatus,
+    )
+
+    private companion object {
+        const val KEY_TAB = "tab"
+        const val KEY_DAY = "planDay"
     }
 }
