@@ -3,7 +3,7 @@ import type { ServerResponse } from 'node:http'
 import fp from 'fastify-plugin'
 
 export interface ChangeEvent {
-  entity: 'shopping_item' | 'store' | 'todo' | 'todo_occurrence' | 'time_budget' | 'enforcement_override'
+  entity: 'shopping_item' | 'store' | 'todo' | 'todo_occurrence' | 'time_budget' | 'enforcement_override' | 'enforcement_pause'
   id: string
   version: number
 }

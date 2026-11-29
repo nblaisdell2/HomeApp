@@ -24,8 +24,9 @@ import androidx.room.Upsert
         TodoOccurrenceEntity::class,
         TimeBudgetEntity::class,
         EnforcementOverrideEntity::class,
+        EnforcementPauseEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -37,6 +38,7 @@ abstract class HomeDatabase : RoomDatabase() {
     abstract fun todoOccurrenceDao(): TodoOccurrenceDao
     abstract fun timeBudgetDao(): TimeBudgetDao
     abstract fun enforcementOverrideDao(): EnforcementOverrideDao
+    abstract fun enforcementPauseDao(): EnforcementPauseDao
 
     companion object {
         const val NAME = "home.db"

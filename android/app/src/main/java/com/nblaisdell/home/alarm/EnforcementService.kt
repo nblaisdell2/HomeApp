@@ -24,6 +24,7 @@ import com.nblaisdell.home.data.repository.TodoRepository
 import com.nblaisdell.home.data.sync.LiveUpdates
 import com.nblaisdell.home.data.sync.SyncCoordinator
 import com.nblaisdell.home.data.repository.OverrideRepository
+import com.nblaisdell.home.data.repository.PauseRepository
 import com.nblaisdell.home.data.todo.OccurrenceStatus
 import com.nblaisdell.home.data.todo.OverrideKind
 import com.nblaisdell.home.di.ApplicationScope
@@ -63,6 +64,9 @@ import javax.inject.Inject
  * blocking to-dos, checkable, with no sound but holding audio focus so media stays paused. It
  * ends when they're all done or their windows close. An alarm takes priority over blocking.
  *
+ * A pause (HOME-88, sick-day / vacation mode) keeps it quiet: an alarm firing inside one doesn't
+ * ring, and starting one (here or on the other device) ends any alarm or block on screen.
+ *
  * Both devices schedule alarms locally, so they ring offline. To keep them in step (HOME-74):
  * - Before ringing, it syncs (at most [CHECK_TIMEOUT_MS]) and stays quiet if the occurrence was
  *   completed or dismissed elsewhere. Offline or slow, it rings anyway.
@@ -86,6 +90,7 @@ class EnforcementService : Service(), LifecycleOwner, SavedStateRegistryOwner {
     @Inject lateinit var sync: SyncCoordinator
     @Inject lateinit var liveUpdates: LiveUpdates
     @Inject lateinit var overrides: OverrideRepository
+    @Inject lateinit var pauses: PauseRepository
 
     private val lifecycleRegistry = LifecycleRegistry(this)
     private val savedStateController = SavedStateRegistryController.create(this)
@@ -167,8 +172,9 @@ class EnforcementService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         EnforcementState.log("Pre-ring sync: ${checked ?: "timed out"}")
         val todo = todos.get(todoId)
         val row = occurrenceRow(todos.history(todoId).first(), date)
-        if (todo == null || !shouldRing(todo, row)) {
-            EnforcementState.log("Not ringing $todoId/$date: no longer needed")
+        val paused = pausedAt(pauses.currentSpans(), System.currentTimeMillis(), TriggerKind.ALARM)
+        if (todo == null || !shouldRing(todo, row) || paused) {
+            EnforcementState.log("Not ringing $todoId/$date: ${if (paused) "paused" else "no longer needed"}")
             stopIfIdle()
             return
         }
@@ -208,9 +214,9 @@ class EnforcementService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         EnforcementState.log("Pre-block sync: ${checked ?: "timed out"}")
         if (blockWatcher != null) return
         blockWatcher = scope.launch {
-            combine(todos.todos, todos.occurrences, blockTick) { t, o, _ -> t to o }.collectLatest { (allTodos, rows) ->
+            combine(todos.todos, todos.occurrences, pauses.spans, blockTick) { t, o, p, _ -> Triple(t, o, p) }.collectLatest { (allTodos, rows, spans) ->
                 val now = System.currentTimeMillis()
-                val windows = openBlocks(allTodos, rows, now, ZoneId.systemDefault())
+                val windows = openBlocks(allTodos, rows, now, ZoneId.systemDefault(), spans)
                 val byId = allTodos.associateBy { it.id }
                 val rowsByTodo = rows.groupBy { it.todoId }
                 val blocks = windows.mapNotNull { w ->
@@ -271,12 +277,16 @@ class EnforcementService : Service(), LifecycleOwner, SavedStateRegistryOwner {
     /** Follows the alarm's to-do and occurrence: completion, removal or a remote dismiss ends it. */
     private fun watch(alarm: EnforcementState.ActiveAlarm) {
         watchers[alarm.key] = scope.launch {
-            combine(todos.observe(alarm.todo.id), todos.history(alarm.todo.id)) { todo, rows ->
-                todo to occurrenceRow(rows, alarm.date)
-            }.collect { (todo, row) ->
+            combine(todos.observe(alarm.todo.id), todos.history(alarm.todo.id), pauses.spans) { todo, rows, spans ->
+                Triple(todo, occurrenceRow(rows, alarm.date), spans)
+            }.collectLatest { (todo, row, spans) ->
                 if (todo == null || !shouldRing(todo, row)) {
                     end(alarm.key, "completed, dismissed or removed")
-                    return@collect
+                    return@collectLatest
+                }
+                if (pausedAt(spans, System.currentTimeMillis(), TriggerKind.ALARM)) {
+                    end(alarm.key, "paused")
+                    return@collectLatest
                 }
                 val silencedElsewhere = row?.silencedAt != null
                 if (silencedElsewhere && state.alarms.any { it.key == alarm.key && !it.silenced }) {
@@ -290,6 +300,13 @@ class EnforcementService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                     )
                 }
                 refresh()
+                // A pause that starts later ends it then: a scheduled one, or one set "now" on the
+                // other device by a clock a little ahead of this one's.
+                val now = System.currentTimeMillis()
+                val nextPause = spans.filter { it.startMillis > now }.minOfOrNull { it.startMillis } ?: return@collectLatest
+                EnforcementState.log("A pause starts in ${(nextPause - now) / 1000} s; this alarm ends then")
+                delay(nextPause - now + PAUSE_RECHECK_SLACK_MS)
+                end(alarm.key, "paused")
             }
         }
     }
@@ -460,6 +477,9 @@ class EnforcementService : Service(), LifecycleOwner, SavedStateRegistryOwner {
 
         /** How long to wait for the pre-ring sync before ringing anyway (HOME-74). */
         const val CHECK_TIMEOUT_MS = 2_000L
+
+        /** Past a pause's start before re-checking, so the check lands inside it. */
+        private const val PAUSE_RECHECK_SLACK_MS = 50L
 
         fun fireIntent(context: Context, todoId: String, date: LocalDate?) =
             Intent(context, EnforcementService::class.java)

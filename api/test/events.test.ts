@@ -77,6 +77,16 @@ describe('GET /v1/events', () => {
       'enforcement-overrides',
       { todoId: randomUUID(), occurrenceId: randomUUID(), kind: 'alarm', reason: 'Sick day', overriddenAt: new Date().toISOString() },
     ],
+    [
+      'enforcement_pause',
+      'enforcement-pauses',
+      {
+        startsAt: new Date().toISOString(),
+        endsAt: new Date(Date.now() + 86_400_000).toISOString(),
+        includeReminders: false,
+        reason: 'Vacation',
+      },
+    ],
   ])('publishes a %s change', async (entity, path, body) => {
     const res = await fetch(`${baseUrl}/v1/events`, { headers })
     const id = randomUUID()

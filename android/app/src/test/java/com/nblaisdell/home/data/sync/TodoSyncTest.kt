@@ -2,10 +2,16 @@ package com.nblaisdell.home.data.sync
 
 import com.nblaisdell.home.data.local.EnforcementOverrideDao
 import com.nblaisdell.home.data.local.EnforcementOverrideEntity
+import com.nblaisdell.home.data.local.EnforcementPauseDao
+import com.nblaisdell.home.data.local.EnforcementPauseEntity
 import com.nblaisdell.home.data.remote.generated.model.EnforcementOverride
 import com.nblaisdell.home.data.remote.generated.model.EnforcementOverrideChanges
 import com.nblaisdell.home.data.remote.generated.model.EnforcementOverrideUpsert
 import com.nblaisdell.home.data.remote.generated.model.EnforcementOverrideUpsertResult
+import com.nblaisdell.home.data.remote.generated.model.EnforcementPause
+import com.nblaisdell.home.data.remote.generated.model.EnforcementPauseChanges
+import com.nblaisdell.home.data.remote.generated.model.EnforcementPauseUpsert
+import com.nblaisdell.home.data.remote.generated.model.EnforcementPauseUpsertResult
 import com.nblaisdell.home.data.todo.OverrideKind
 import com.nblaisdell.home.data.local.SyncStateDao
 import com.nblaisdell.home.data.local.SyncStateEntity
@@ -178,6 +184,27 @@ class TodoSyncTest {
     }
 
     @Test
+    fun `a pause set on one device reaches the other, and resuming early does too (HOME-88)`() = runTest {
+        val id = UUID.randomUUID().toString()
+        val pause = EnforcementPauseEntity(
+            id = id, startsAt = 10_000, endsAt = 90_000, includeReminders = true, reason = "Vacation",
+            modifiedAt = 5_000, pendingSync = true,
+        )
+        phone.pauses.upsert(pause)
+        phone.sync()
+        tablet.sync()
+        val copy = tablet.pauses.getById(id)!!
+        assertEquals(90_000L, copy.endsAt)
+        assertTrue(copy.includeReminders)
+        assertEquals("phone", copy.deviceName)
+
+        tablet.pauses.upsert(copy.copy(endsAt = 20_000, modifiedAt = 6_000, pendingSync = true))
+        tablet.sync()
+        phone.sync()
+        assertEquals(20_000L, phone.pauses.getById(id)!!.endsAt)
+    }
+
+    @Test
     fun `time budgets converge on their derived id and removing one tombstones it`() = runTest {
         val id = TodoIds.timeBudget(BudgetScope.WEEKDAY, "1")
         phone.budgets.upsert(TimeBudgetEntity(id, BudgetScope.WEEKDAY, "1", 300, modifiedAt = 1_000, pendingSync = true))
@@ -214,12 +241,14 @@ class TodoSyncTest {
         val occurrences = FakeOccurrenceDao()
         val budgets = FakeBudgetDao()
         val overrides = FakeOverrideDao()
+        val pauses = FakePauseDao()
         private val state = FakeSyncStateDao()
         private val syncs = listOf(
             TodoSync(api, todos, state, NoTransaction),
             TodoOccurrenceSync(api, occurrences, state, NoTransaction),
             TimeBudgetSync(api, budgets, state, NoTransaction),
             EnforcementOverrideSync(api, overrides, state, NoTransaction),
+            EnforcementPauseSync(api, pauses, state, NoTransaction),
         )
 
         suspend fun sync() {
@@ -238,6 +267,7 @@ class TodoSyncTest {
         val occurrences = linkedMapOf<String, TodoOccurrence>()
         val budgets = linkedMapOf<String, TimeBudget>()
         val overrides = linkedMapOf<String, EnforcementOverride>()
+        val pauses = linkedMapOf<String, EnforcementPause>()
 
         private fun <T> write(rows: MutableMap<String, T>, id: String, modifiedAt: String, current: (T) -> String, build: (Long) -> T): Pair<Boolean, T> {
             val existing = rows[id]
@@ -292,6 +322,24 @@ class TodoSyncTest {
         override suspend fun listEnforcementOverrideChanges(since: Long, limit: Int): Response<EnforcementOverrideChanges> {
             val rows = overrides.values.filter { it.version > since }.sortedBy { it.version }
             return Response.success(EnforcementOverrideChanges(rows, rows.lastOrNull()?.version ?: since, false))
+        }
+
+        override suspend fun upsertEnforcementPause(
+            id: UUID,
+            enforcementPauseUpsert: EnforcementPauseUpsert,
+        ): Response<EnforcementPauseUpsertResult> {
+            val u = enforcementPauseUpsert
+            val existing = pauses[id.toString()]
+            val (applied, row) = write(pauses, id.toString(), u.modifiedAt, { it.modifiedAt }) { v ->
+                EnforcementPause(id, u.startsAt, u.endsAt, u.includeReminders, u.reason, u.modifiedAt, u.deleted ?: false, v,
+                    deviceName = existing?.deviceName ?: deviceName)
+            }
+            return Response.success(EnforcementPauseUpsertResult(applied, row))
+        }
+
+        override suspend fun listEnforcementPauseChanges(since: Long, limit: Int): Response<EnforcementPauseChanges> {
+            val rows = pauses.values.filter { it.version > since }.sortedBy { it.version }
+            return Response.success(EnforcementPauseChanges(rows, rows.lastOrNull()?.version ?: since, false))
         }
 
         /** The device name the real API stamps from the key that first writes an override. */
@@ -364,6 +412,21 @@ class TodoSyncTest {
         override suspend fun getPending() = rows.value.values.filter { it.pendingSync }
         override suspend fun upsert(override: EnforcementOverrideEntity) {
             rows.value = rows.value + (override.id to override)
+        }
+        override suspend fun markSynced(id: String, uploadedModifiedAt: Long, serverVersion: Long) {
+            val row = rows.value[id] ?: return
+            if (row.modifiedAt == uploadedModifiedAt) upsert(row.copy(pendingSync = false, serverVersion = serverVersion))
+        }
+    }
+
+    private class FakePauseDao : EnforcementPauseDao {
+        private val rows = MutableStateFlow<Map<String, EnforcementPauseEntity>>(emptyMap())
+        override fun observeAll(): Flow<List<EnforcementPauseEntity>> = rows.map { r -> r.values.filter { !it.deleted } }
+        override suspend fun getAll() = rows.value.values.filter { !it.deleted }
+        override suspend fun getById(id: String) = rows.value[id]
+        override suspend fun getPending() = rows.value.values.filter { it.pendingSync }
+        override suspend fun upsert(pause: EnforcementPauseEntity) {
+            rows.value = rows.value + (pause.id to pause)
         }
         override suspend fun markSynced(id: String, uploadedModifiedAt: Long, serverVersion: Long) {
             val row = rows.value[id] ?: return

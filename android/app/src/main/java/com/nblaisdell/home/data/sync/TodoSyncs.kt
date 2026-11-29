@@ -1,5 +1,8 @@
 package com.nblaisdell.home.data.sync
 
+import com.nblaisdell.home.data.local.EnforcementPauseDao
+import com.nblaisdell.home.data.local.EnforcementPauseEntity
+import com.nblaisdell.home.data.remote.generated.model.EnforcementPause
 import com.nblaisdell.home.data.remote.generated.model.EnforcementOverride
 import com.nblaisdell.home.data.local.EnforcementOverrideEntity
 import com.nblaisdell.home.data.local.EnforcementOverrideDao
@@ -153,5 +156,40 @@ internal class EnforcementOverrideSync(
 
     companion object {
         const val CURSOR = "enforcement_overrides.cursor"
+    }
+}
+
+/** Sick-day / vacation pauses (HOME-88). */
+internal class EnforcementPauseSync(
+    private val api: TodosApi,
+    private val dao: EnforcementPauseDao,
+    syncStateDao: SyncStateDao,
+    transaction: TransactionRunner,
+) : CursorSync<EnforcementPauseEntity, EnforcementPause>(syncStateDao, transaction, CURSOR) {
+    override suspend fun pending() = dao.getPending()
+    override fun EnforcementPauseEntity.key() = id
+    override fun EnforcementPauseEntity.modified() = modifiedAt
+    override suspend fun getLocal(id: String) = dao.getById(id)
+
+    override suspend fun upload(local: EnforcementPauseEntity): Uploaded<EnforcementPause> {
+        val result = api.upsertEnforcementPause(UUID.fromString(local.id), local.toUpsert()).bodyOrThrow()
+        return Uploaded(result.applied, result.pause)
+    }
+
+    override suspend fun markSynced(local: EnforcementPauseEntity, server: EnforcementPause) =
+        dao.markSynced(local.id, local.modifiedAt, server.version)
+
+    override suspend fun adopt(server: EnforcementPause) = dao.upsert(server.toEntity())
+    override suspend fun merge(local: EnforcementPauseEntity?, server: EnforcementPause) {
+        mergeServerPause(local, server)?.let { dao.upsert(it) }
+    }
+
+    override fun EnforcementPause.serverKey() = id.toString()
+    override suspend fun fetch(since: Long) =
+        api.listEnforcementPauseChanges(since = since).bodyOrThrow()
+            .let { ChangePage(it.pauses, it.cursor, it.hasMore) }
+
+    companion object {
+        const val CURSOR = "enforcement_pauses.cursor"
     }
 }

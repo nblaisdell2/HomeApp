@@ -1,5 +1,6 @@
 package com.nblaisdell.home.alarm
 
+import com.nblaisdell.home.data.local.EnforcementPauseEntity
 import com.nblaisdell.home.data.local.TodoEntity
 import com.nblaisdell.home.data.local.TodoOccurrenceEntity
 import com.nblaisdell.home.data.todo.Enforcement
@@ -11,8 +12,9 @@ import java.time.ZoneId
 
 /*
  * When each to-do's alarm or reminder fires (HOME-25, HOME-29), and when its blocking window is
- * open (HOME-24). Pure functions over the to-do and its occurrence rows, so they're unit-tested
- * without Android; AlarmScheduler hands the results to AlarmManager.
+ * open (HOME-24), allowing for pauses (HOME-88). Pure functions over the to-do and its
+ * occurrence rows, so they're unit-tested without Android; AlarmScheduler hands the results to
+ * AlarmManager.
  */
 
 /** Dismiss delay for an alarm that hasn't set its own (HOME-28). */
@@ -50,22 +52,57 @@ fun needsEnforcement(todo: TodoEntity?, row: TodoOccurrenceEntity?): Boolean =
 fun shouldRing(todo: TodoEntity?, row: TodoOccurrenceEntity?): Boolean =
     todo?.enforcement == Enforcement.ALARM && needsEnforcement(todo, row)
 
+// ---- Pauses (HOME-88) ----
+
+/**
+ * A period when enforcement is paused (sick day, vacation): alarms and blocking don't happen
+ * from [startMillis] until [endMillis], and reminders don't either when [includeReminders].
+ */
+data class PauseSpan(val startMillis: Long, val endMillis: Long, val includeReminders: Boolean)
+
+/** The pauses that still count: not cancelled, and with an end after their start. */
+fun Collection<EnforcementPauseEntity>.toSpans(): List<PauseSpan> =
+    filter { !it.deleted && it.endsAt > it.startsAt }.map { PauseSpan(it.startsAt, it.endsAt, it.includeReminders) }
+
+/** True when a pause covers [millis] for [kind]: always for alarms and blocks, for reminders only if included. */
+fun pausedAt(pauses: Collection<PauseSpan>, millis: Long, kind: TriggerKind): Boolean =
+    pauses.any { millis >= it.startMillis && millis < it.endMillis && (kind != TriggerKind.REMINDER || it.includeReminders) }
+
+/** The pause covering [millis] that ends last (pauses may overlap), or null. */
+fun activePause(pauses: Collection<PauseSpan>, millis: Long): PauseSpan? =
+    pauses.filter { millis >= it.startMillis && millis < it.endMillis }.maxByOrNull { it.endMillis }
+
+/** The parts of [start, end) that no pause covers, in order. */
+internal fun unpausedParts(start: Long, end: Long, pauses: Collection<PauseSpan>): List<Pair<Long, Long>> {
+    val parts = mutableListOf<Pair<Long, Long>>()
+    var from = start
+    for (pause in pauses.filter { it.endMillis > start && it.startMillis < end }.sortedBy { it.startMillis }) {
+        if (pause.startMillis > from) parts += from to pause.startMillis
+        from = maxOf(from, pause.endMillis)
+        if (from >= end) break
+    }
+    if (from < end) parts += from to end
+    return parts
+}
+
 /**
  * The next time [todo] fires after [nowMillis], or null if it never will: it has no alarm or
  * reminder, no due time, a one-off with no due date, or every remaining occurrence is done.
  * An occurrence fires on its scheduled day at the to-do's due time; a moved (planned) occurrence
  * keeps its alarm on the scheduled day. A blocking to-do "fires" when its next open window starts.
+ * An occurrence that falls inside a pause is skipped (it doesn't ring once the pause ends).
  */
 fun nextTrigger(
     todo: TodoEntity,
     rows: Collection<TodoOccurrenceEntity>,
     nowMillis: Long,
     zone: ZoneId,
+    pauses: Collection<PauseSpan> = emptyList(),
 ): Trigger? {
     if (todo.deleted) return null
     val kind = todo.enforcement.triggerKind() ?: return null
     if (kind == TriggerKind.BLOCK) {
-        return nextBlockWindow(todo, rows, nowMillis, zone)?.let { Trigger(todo.id, kind, it.date, it.startMillis) }
+        return nextBlockWindow(todo, rows, nowMillis, zone, pauses)?.let { Trigger(todo.id, kind, it.date, it.startMillis) }
     }
     val time = todo.dueTime ?: return null
     fun at(date: LocalDate) = date.atTime(time).atZone(zone).toInstant().toEpochMilli()
@@ -75,7 +112,8 @@ fun nextTrigger(
         val date = todo.dueDate ?: return null
         val row = rows.firstOrNull { it.occurrenceDate == null && !it.deleted }
         val fireAt = at(date)
-        return if (fireAt > nowMillis && needsEnforcement(todo, row)) Trigger(todo.id, kind, null, fireAt) else null
+        val fires = fireAt > nowMillis && needsEnforcement(todo, row) && !pausedAt(pauses, fireAt, kind)
+        return if (fires) Trigger(todo.id, kind, null, fireAt) else null
     }
 
     val byDate = rows.filter { !it.deleted && it.occurrenceDate != null }.associateBy { it.occurrenceDate }
@@ -83,7 +121,7 @@ fun nextTrigger(
     val start = localDay(nowMillis, zone).minusDays(1)
     return generateSequence(rule.nextOnOrAfter(start)) { rule.nextOnOrAfter(it.plusDays(1)) }
         .take(MAX_SCAN)
-        .firstOrNull { at(it) > nowMillis && needsEnforcement(todo, byDate[it]) }
+        .firstOrNull { at(it) > nowMillis && needsEnforcement(todo, byDate[it]) && !pausedAt(pauses, at(it), kind) }
         ?.let { Trigger(todo.id, kind, it, at(it)) }
 }
 
@@ -93,9 +131,10 @@ fun nextTriggers(
     rows: Collection<TodoOccurrenceEntity>,
     nowMillis: Long,
     zone: ZoneId,
+    pauses: Collection<PauseSpan> = emptyList(),
 ): List<Trigger> {
     val rowsByTodo = rows.groupBy { it.todoId }
-    return todos.mapNotNull { nextTrigger(it, rowsByTodo[it.id].orEmpty(), nowMillis, zone) }
+    return todos.mapNotNull { nextTrigger(it, rowsByTodo[it.id].orEmpty(), nowMillis, zone, pauses) }
 }
 
 /** The occurrence row [trigger]-style (to-do, date) refers to, if one exists. */
@@ -140,13 +179,15 @@ private fun stillBlocks(row: TodoOccurrenceEntity?, window: BlockWindow, undated
 /**
  * The first window of a blocking [todo] that hasn't ended by [nowMillis] and still blocks: the
  * open one, if any, or the next. Recurring to-dos block on their scheduled days; a one-off on
- * its due date, or every day until it's done if it has none.
+ * its due date, or every day until it's done if it has none. A pause cuts the paused part out
+ * of a window: a block starts when a pause ends, and ends when one starts.
  */
 fun nextBlockWindow(
     todo: TodoEntity,
     rows: Collection<TodoOccurrenceEntity>,
     nowMillis: Long,
     zone: ZoneId,
+    pauses: Collection<PauseSpan> = emptyList(),
 ): BlockWindow? {
     if (todo.deleted || todo.enforcement != Enforcement.BLOCKING) return null
     if (todo.enforceStart == null || todo.enforceEnd == null) return null
@@ -158,14 +199,22 @@ fun nextBlockWindow(
         return generateSequence(rule.nextOnOrAfter(yesterday)) { rule.nextOnOrAfter(it.plusDays(1)) }
             .take(MAX_SCAN)
             .mapNotNull { blockWindowOn(todo, it, it, zone) }
-            .firstOrNull { it.endMillis > nowMillis && stillBlocks(byDate[it.date], it, undated = false) }
+            .filter { it.endMillis > nowMillis && stillBlocks(byDate[it.date], it, undated = false) }
+            .firstNotNullOfOrNull { it.firstUnpaused(nowMillis, pauses) }
     }
     val row = rows.firstOrNull { it.occurrenceDate == null && !it.deleted }
     val dueDate = todo.dueDate
     val days = if (dueDate != null) sequenceOf(dueDate) else generateSequence(yesterday) { it.plusDays(1) }.take(3)
     return days.mapNotNull { blockWindowOn(todo, it, null, zone) }
-        .firstOrNull { it.endMillis > nowMillis && stillBlocks(row, it, undated = dueDate == null) }
+        .filter { it.endMillis > nowMillis && stillBlocks(row, it, undated = dueDate == null) }
+        .firstNotNullOfOrNull { it.firstUnpaused(nowMillis, pauses) }
 }
+
+/** The first part of this window, not covered by a pause, that hasn't ended by [nowMillis]. */
+private fun BlockWindow.firstUnpaused(nowMillis: Long, pauses: Collection<PauseSpan>): BlockWindow? =
+    unpausedParts(startMillis, endMillis, pauses)
+        .firstOrNull { (_, end) -> end > nowMillis }
+        ?.let { (start, end) -> copy(startMillis = start, endMillis = end) }
 
 /** The blocking windows open at [nowMillis], one per to-do, ending soonest first. */
 fun openBlocks(
@@ -173,9 +222,10 @@ fun openBlocks(
     rows: Collection<TodoOccurrenceEntity>,
     nowMillis: Long,
     zone: ZoneId,
+    pauses: Collection<PauseSpan> = emptyList(),
 ): List<BlockWindow> {
     val rowsByTodo = rows.groupBy { it.todoId }
-    return todos.mapNotNull { nextBlockWindow(it, rowsByTodo[it.id].orEmpty(), nowMillis, zone) }
+    return todos.mapNotNull { nextBlockWindow(it, rowsByTodo[it.id].orEmpty(), nowMillis, zone, pauses) }
         .filter { it.isOpen(nowMillis) }
         .sortedBy { it.endMillis }
 }
