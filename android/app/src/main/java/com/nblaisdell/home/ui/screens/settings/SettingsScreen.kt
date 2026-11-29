@@ -36,11 +36,12 @@ import com.nblaisdell.home.ui.components.SectionCard
 import com.nblaisdell.home.ui.theme.HomeTheme
 
 @Composable
-fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = hiltViewModel()) {
+fun SettingsScreen(onBack: () -> Unit, onOpenAlarms: () -> Unit = {}, viewModel: SettingsViewModel = hiltViewModel()) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     SettingsContent(
         state = state,
         onBack = onBack,
+        onOpenAlarms = onOpenAlarms,
         onSaveKey = viewModel::saveKey,
         onTestKey = viewModel::testKey,
         onRemoveKey = viewModel::removeKey,
@@ -54,6 +55,7 @@ fun SettingsContent(
     onSaveKey: (String) -> Unit,
     onTestKey: () -> Unit,
     onRemoveKey: () -> Unit,
+    onOpenAlarms: () -> Unit = {},
 ) {
     var keyInput by rememberSaveable { mutableStateOf("") }
     val spacing = HomeTheme.spacing
@@ -116,7 +118,7 @@ fun SettingsContent(
                     }
                 }
             }
-            AlarmsCard()
+            AlarmsCard(onManage = onOpenAlarms)
         }
     }
 }

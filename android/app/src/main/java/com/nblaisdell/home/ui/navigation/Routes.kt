@@ -20,3 +20,6 @@ import kotlinx.serialization.Serializable
 
 /** Not in the nav bar: opened from the To-Do screen's Plan tab (HOME-78). */
 @Serializable data object AvailableHoursRoute
+
+/** Not in the nav bar: opened from the To-Do screen and from Settings (HOME-30). */
+@Serializable data object AlarmsRoute

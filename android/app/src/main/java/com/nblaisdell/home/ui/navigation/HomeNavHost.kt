@@ -14,6 +14,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.nblaisdell.home.ui.screens.alarms.AlarmsScreen
 import com.nblaisdell.home.ui.screens.home.HomeScreen
 import com.nblaisdell.home.ui.screens.hours.AvailableHoursScreen
 import com.nblaisdell.home.ui.screens.placeholder.PlaceholderScreen
@@ -62,7 +63,13 @@ fun HomeNavHost(
                     onOpenSettings = { navController.navigate(SettingsRoute) },
                 )
             }
-            composable<TodoRoute> { TodoScreen(onOpenHours = { navController.navigate(AvailableHoursRoute) }) }
+            composable<TodoRoute> {
+                TodoScreen(
+                    onOpenHours = { navController.navigate(AvailableHoursRoute) },
+                    onOpenAlarms = { navController.navigate(AlarmsRoute) },
+                )
+            }
+            composable<AlarmsRoute> { AlarmsScreen(onBack = { navController.popBackStack() }) }
             composable<AvailableHoursRoute> { AvailableHoursScreen(onBack = { navController.popBackStack() }) }
             composable<CalendarRoute> {
                 PlaceholderScreen(TopLevelDestination.Calendar, "This month and next, built from dated to-dos.")
@@ -76,7 +83,10 @@ fun HomeNavHost(
                 PlaceholderScreen(TopLevelDestination.Evercent, "Upcoming automation run and key budget categories.")
             }
             composable<SettingsRoute> {
-                SettingsScreen(onBack = { navController.popBackStack() })
+                SettingsScreen(
+                    onBack = { navController.popBackStack() },
+                    onOpenAlarms = { navController.navigate(AlarmsRoute) },
+                )
             }
         }
     }
