@@ -38,6 +38,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import com.nblaisdell.home.data.repository.TimeBudgetRepository
 import com.nblaisdell.home.data.repository.TodoDraft
 import com.nblaisdell.home.data.todo.Enforcement
 import com.nblaisdell.home.data.todo.TodoType
@@ -133,6 +134,23 @@ fun TodoSheet(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.width(HomeTheme.spacing.extraLarge * 4),
                 )
+            }
+
+            if (form.recurrence != null) {
+                SectionLabel("Weekly target")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    MinutesStepper(
+                        form.weeklyTargetMinutes ?: 0,
+                        onChange = { form = form.copy(weeklyTargetMinutes = it.takeIf { m -> m > 0 }) },
+                        max = TimeBudgetRepository.WEEK_MINUTES,
+                    )
+                    Spacer(Modifier.width(HomeTheme.spacing.small))
+                    Text(
+                        "a week, e.g. Exercise 5h. Progress shows on the Plan tab.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
 
             SectionLabel("Steps")

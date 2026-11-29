@@ -108,6 +108,10 @@ internal fun PlanTab(
                 onEditDayHours = if (day != null) ({ editingHours = true }) else null,
             )
         }
+        val targets = plan.typeTargets + plan.todoTargets
+        if (targets.isNotEmpty()) {
+            item(key = "targets") { TargetsCard(plan) }
+        }
         if (day == null) {
             item(key = "days") {
                 Card(Modifier.fillMaxWidth()) {
@@ -234,6 +238,40 @@ private fun BudgetCard(title: String, plan: Plan, onOpenHours: () -> Unit, onEdi
                     TextButton(onClick = onOpenHours) { Text("Weekly hours") }
                 } else {
                     FilledTonalButton(onClick = onOpenHours) { Text("Set your hours") }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Weekly targets (HOME-78): per type (Need 5h) and per recurring to-do (Exercise 5h). Done time
+ * is solid; time still planned this week is lighter and doesn't count until it's done.
+ */
+@Composable
+private fun TargetsCard(plan: Plan) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(HomeTheme.spacing.medium), verticalArrangement = Arrangement.spacedBy(HomeTheme.spacing.medium)) {
+            Text("Weekly targets", style = MaterialTheme.typography.titleMedium)
+            (plan.typeTargets + plan.todoTargets).forEach { target ->
+                Column(verticalArrangement = Arrangement.spacedBy(HomeTheme.spacing.extraSmall)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(target.label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                        Text(
+                            "${formatMinutes(target.doneMinutes)} / ${formatMinutes(target.targetMinutes)}",
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+                    TargetBar(typeColor(target.type), target.targetMinutes, target.doneMinutes, target.plannedMinutes)
+                    Text(
+                        when {
+                            target.remainingMinutes == 0 -> "Target met"
+                            target.onTrack -> "On track: ${formatMinutes(target.plannedMinutes)} more planned"
+                            else -> "${formatMinutes(target.remainingMinutes - target.plannedMinutes)} short; plan more"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (target.onTrack) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.tertiary,
+                    )
                 }
             }
         }

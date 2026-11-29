@@ -844,8 +844,8 @@
           "minutes": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 1440,
-            "description": "Hours available (weekday/date) or weekly target (type), in minutes"
+            "maximum": 10080,
+            "description": "Minutes available on a day (weekday/date, at most 1440) or a weekly target (type, at most 10080)"
           },
           "modifiedAt": {
             "type": "string",
@@ -882,8 +882,8 @@
           "minutes": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 1440,
-            "description": "Hours available (weekday/date) or weekly target (type), in minutes"
+            "maximum": 10080,
+            "description": "Minutes available on a day (weekday/date, at most 1440) or a weekly target (type, at most 10080)"
           },
           "modifiedAt": {
             "type": "string",

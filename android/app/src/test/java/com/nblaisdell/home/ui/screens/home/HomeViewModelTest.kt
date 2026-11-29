@@ -24,4 +24,11 @@ class HomeViewModelTest {
         assertEquals("1 item on the list", summary(1))
         assertEquals("4 items on the list", summary(4))
     }
+
+    @Test
+    fun `to-do tile says what's left today and the free time`() {
+        assertEquals("Nothing left today", todoSummary(0, null))
+        assertEquals("1 left today · 2h free", todoSummary(1, 120))
+        assertEquals("3 left today · overbooked by 30m", todoSummary(3, -30))
+    }
 }

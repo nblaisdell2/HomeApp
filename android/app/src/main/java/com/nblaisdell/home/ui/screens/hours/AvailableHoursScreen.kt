@@ -7,6 +7,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -22,6 +24,7 @@ import androidx.lifecycle.viewModelScope
 import com.nblaisdell.home.data.local.TimeBudgetEntity
 import com.nblaisdell.home.data.repository.TimeBudgetRepository
 import com.nblaisdell.home.data.todo.BudgetScope
+import com.nblaisdell.home.data.todo.TodoType
 import com.nblaisdell.home.data.todo.formatMinutes
 import com.nblaisdell.home.ui.components.HomeScreenScaffold
 import com.nblaisdell.home.ui.screens.todo.MinutesStepper
@@ -42,17 +45,22 @@ class AvailableHoursViewModel @Inject constructor(private val repository: TimeBu
     fun setWeekday(day: DayOfWeek, minutes: Int) {
         viewModelScope.launch { repository.setWeekday(day, minutes) }
     }
+
+    /** Weekly target for a type; 0 removes it. */
+    fun setTypeTarget(type: TodoType, minutes: Int) {
+        viewModelScope.launch { repository.setTypeTarget(type, minutes.takeIf { it > 0 }) }
+    }
 }
 
 /**
  * Hours available on each weekday (HOME-78): the time the plan fills up, like income in
  * Evercent. Synced, so the phone and the wall tablet plan against the same hours. Single days
- * can be overridden from the plan's day view.
+ * can be overridden from the plan's day view. Also the weekly target for each to-do type.
  */
 @Composable
 fun AvailableHoursScreen(onBack: () -> Unit, viewModel: AvailableHoursViewModel = hiltViewModel()) {
     val budgets by viewModel.budgets.collectAsStateWithLifecycle()
-    AvailableHoursContent(budgets, onBack, onSetWeekday = viewModel::setWeekday)
+    AvailableHoursContent(budgets, onBack, onSetWeekday = viewModel::setWeekday, onSetTypeTarget = viewModel::setTypeTarget)
 }
 
 @Composable
@@ -60,8 +68,10 @@ internal fun AvailableHoursContent(
     budgets: List<TimeBudgetEntity>,
     onBack: () -> Unit,
     onSetWeekday: (DayOfWeek, Int) -> Unit,
+    onSetTypeTarget: (TodoType, Int) -> Unit = { _, _ -> },
 ) {
     fun weekday(day: DayOfWeek) = budgets.firstOrNull { it.scope == BudgetScope.WEEKDAY && it.key == day.value.toString() }?.minutes
+    fun typeTarget(type: TodoType) = budgets.firstOrNull { it.scope == BudgetScope.TYPE && it.key == type.name.lowercase() }?.minutes
     val total = DayOfWeek.entries.sumOf { weekday(it) ?: 0 }
 
     HomeScreenScaffold(
@@ -88,6 +98,28 @@ internal fun AvailableHoursContent(
                     headlineContent = { Text(day.name.lowercase().replaceFirstChar(Char::uppercase), style = MaterialTheme.typography.titleMedium) },
                     // Whole hours here; a single day can be fine-tuned in half hours from the plan.
                     trailingContent = { MinutesStepper(weekday(day) ?: 0, onChange = { onSetWeekday(day, it) }, step = 60) },
+                )
+            }
+            item {
+                HorizontalDivider(Modifier.padding(vertical = HomeTheme.spacing.small))
+                ListItem(
+                    headlineContent = { Text("Weekly targets") },
+                    supportingContent = {
+                        Text("How much time each kind of to-do should get in a week. Leave at None for no target.")
+                    },
+                )
+            }
+            items(TodoType.entries) { type ->
+                ListItem(
+                    headlineContent = { Text(type.label, style = MaterialTheme.typography.titleMedium) },
+                    trailingContent = {
+                        MinutesStepper(
+                            typeTarget(type) ?: 0,
+                            onChange = { onSetTypeTarget(type, it) },
+                            max = TimeBudgetRepository.WEEK_MINUTES,
+                            step = 60,
+                        )
+                    },
                 )
             }
         }

@@ -43,7 +43,7 @@ class TimeBudgetRepository @Inject constructor(
                     id = id,
                     scope = scope,
                     key = key,
-                    minutes = (minutes ?: existing?.minutes ?: 0).coerceIn(0, 1440),
+                    minutes = (minutes ?: existing?.minutes ?: 0).coerceIn(0, if (scope == BudgetScope.TYPE) WEEK_MINUTES else DAY_MINUTES),
                     modifiedAt = modifiedAt,
                     deleted = minutes == null,
                     serverVersion = existing?.serverVersion,
@@ -52,5 +52,10 @@ class TimeBudgetRepository @Inject constructor(
             )
         }
         syncScheduler.requestSync()
+    }
+
+    companion object {
+        const val DAY_MINUTES = 1440
+        const val WEEK_MINUTES = 10080
     }
 }

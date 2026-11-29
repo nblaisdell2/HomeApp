@@ -145,7 +145,11 @@ export const TodoOccurrenceChanges = Type.Object(
 const budgetFields = {
   scope: ref(TimeBudgetScope),
   key: Type.String({ minLength: 1, maxLength: 10 }),
-  minutes: minutes('Hours available (weekday/date) or weekly target (type)', 0),
+  minutes: Type.Integer({
+    minimum: 0,
+    maximum: 10080,
+    description: 'Minutes available on a day (weekday/date, at most 1440) or a weekly target (type, at most 10080)',
+  }),
 }
 
 export const TimeBudget = Type.Object(

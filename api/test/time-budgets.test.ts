@@ -46,9 +46,12 @@ describe('PUT /v1/time-budgets/:id', () => {
     expect((await put(randomUUID(), { scope, key, minutes: 60, modifiedAt: at(0) })).statusCode).toBe(400)
   })
 
-  it('rejects minutes outside 0-1440', async () => {
+  it('caps a day at 24 hours and a weekly type target at a week', async () => {
     expect((await put(randomUUID(), { scope: 'weekday', key: '1', minutes: -1, modifiedAt: at(0) })).statusCode).toBe(400)
     expect((await put(randomUUID(), { scope: 'weekday', key: '1', minutes: 1441, modifiedAt: at(0) })).statusCode).toBe(400)
+    expect((await put(randomUUID(), { scope: 'date', key: '2026-12-24', minutes: 1441, modifiedAt: at(0) })).statusCode).toBe(400)
+    expect((await put(randomUUID(), { scope: 'type', key: 'want', minutes: 1800, modifiedAt: at(0) })).statusCode).toBe(200)
+    expect((await put(randomUUID(), { scope: 'type', key: 'want', minutes: 10081, modifiedAt: at(0) })).statusCode).toBe(400)
   })
 
   it('removes an override with a tombstone and revives it with a newer write', async () => {

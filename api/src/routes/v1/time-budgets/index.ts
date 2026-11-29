@@ -19,6 +19,7 @@ const KEY_PATTERNS: Record<TimeBudgetUpsertBody['scope'], RegExp> = {
 /** The key's format depends on the scope. Returns a message, or null when valid. */
 export function budgetProblem(body: TimeBudgetUpsertBody): string | null {
   if (!KEY_PATTERNS[body.scope].test(body.key)) return `Invalid key "${body.key}" for scope ${body.scope}`
+  if (body.scope !== 'type' && body.minutes > 1440) return 'A day has at most 1440 minutes'
   return null
 }
 
