@@ -60,6 +60,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
@@ -265,7 +266,10 @@ private fun TodoRow(
     val overdue = instance.isOverdue(state.today)
     var expanded by rememberSaveable(instance.id) { mutableStateOf(false) }
     val steps = instance.todo.steps
-    val dismissState = rememberSwipeToDismissBoxState()
+    // A fresh swipe state for each version of the row. When Undo brings a swiped row back, the
+    // list may still hold its old composition (exit animation), whose state is "dismissed": that
+    // would keep the row hidden and report the dismissal again, deleting it a second time.
+    val dismissState = key(instance.todo.modifiedAt, instance.row?.modifiedAt) { rememberSwipeToDismissBoxState() }
     SwipeToDismissBox(
         state = dismissState,
         modifier = modifier,
