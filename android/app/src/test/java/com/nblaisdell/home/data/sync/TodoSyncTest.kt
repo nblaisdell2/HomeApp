@@ -38,6 +38,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import retrofit2.Response
@@ -107,6 +108,33 @@ class TodoSyncTest {
         assertEquals(6_000L, server.occurrences.getValue(id).let { parseInstant(it.modifiedAt) })
         assertEquals(phone.occurrences.getById(id)!!.completedAt, tablet.occurrences.getById(id)!!.completedAt)
         assertEquals(listOf(stepA, stepB), phone.occurrences.getById(id)!!.checkedStepIds)
+    }
+
+    @Test
+    fun `an alarm's dismiss delay round-trips`() = runTest {
+        val alarm = routine.copy(enforcement = Enforcement.ALARM, enforceStart = null, enforceEnd = null, dismissDelaySeconds = 300)
+        phone.todos.upsert(alarm)
+        phone.sync()
+        tablet.sync()
+        assertEquals(300, tablet.todos.getById(todoId)!!.dismissDelaySeconds)
+    }
+
+    @Test
+    fun `silencing then dismissing an alarm on one device reaches the other (HOME-74)`() = runTest {
+        val date = LocalDate.of(2026, 11, 30)
+        val id = TodoIds.occurrence(todoId, date)
+        val open = TodoOccurrenceEntity(id, todoId, date, OccurrenceStatus.OPEN, modifiedAt = 1_000, pendingSync = true)
+        tablet.occurrences.upsert(open.copy(silencedAt = 1_000))
+        tablet.sync()
+        phone.sync()
+        assertEquals(1_000L, phone.occurrences.getById(id)!!.silencedAt)
+        assertNull(phone.occurrences.getById(id)!!.releasedAt)
+
+        tablet.occurrences.upsert(open.copy(silencedAt = 1_000, releasedAt = 2_000, modifiedAt = 2_000))
+        tablet.sync()
+        phone.sync()
+        assertEquals(2_000L, phone.occurrences.getById(id)!!.releasedAt)
+        assertEquals(OccurrenceStatus.OPEN, phone.occurrences.getById(id)!!.status)
     }
 
     @Test
@@ -191,8 +219,10 @@ class TodoSyncTest {
         override suspend fun upsertTodo(id: UUID, todoUpsert: TodoUpsert): Response<TodoUpsertResult> {
             val u = todoUpsert
             val (applied, row) = write(todos, id.toString(), u.modifiedAt, { it.modifiedAt }) { v ->
-                Todo(id, u.title, u.type, u.enforcement, u.steps, u.modifiedAt, u.deleted ?: false, v, u.notes, u.dueDate, u.dueTime,
-                    u.estimateMinutes, u.enforceStart, u.enforceEnd, u.recurrence, u.weeklyTargetMinutes)
+                Todo(id, u.title, u.type, u.enforcement, u.steps, u.modifiedAt, u.deleted ?: false, v, notes = u.notes,
+                    dueDate = u.dueDate, dueTime = u.dueTime, estimateMinutes = u.estimateMinutes, enforceStart = u.enforceStart,
+                    enforceEnd = u.enforceEnd, dismissDelaySeconds = u.dismissDelaySeconds, recurrence = u.recurrence,
+                    weeklyTargetMinutes = u.weeklyTargetMinutes)
             }
             return Response.success(TodoUpsertResult(applied, row))
         }
@@ -205,8 +235,9 @@ class TodoSyncTest {
         override suspend fun upsertTodoOccurrence(id: UUID, todoOccurrenceUpsert: TodoOccurrenceUpsert): Response<TodoOccurrenceUpsertResult> {
             val u = todoOccurrenceUpsert
             val (applied, row) = write(occurrences, id.toString(), u.modifiedAt, { it.modifiedAt }) { v ->
-                TodoOccurrence(id, u.todoId, u.status, u.checkedStepIds, u.modifiedAt, u.deleted ?: false, v, u.occurrenceDate,
-                    u.completedAt, u.plannedDate, u.spentMinutes)
+                TodoOccurrence(id, u.todoId, u.status, u.checkedStepIds, u.modifiedAt, u.deleted ?: false, v,
+                    occurrenceDate = u.occurrenceDate, completedAt = u.completedAt, plannedDate = u.plannedDate,
+                    spentMinutes = u.spentMinutes, silencedAt = u.silencedAt, releasedAt = u.releasedAt)
             }
             return Response.success(TodoOccurrenceUpsertResult(applied, row))
         }
@@ -234,6 +265,7 @@ class TodoSyncTest {
         private val rows = MutableStateFlow<Map<String, TodoEntity>>(emptyMap())
         override fun observeActive(): Flow<List<TodoEntity>> = rows.map { r -> r.values.filter { !it.deleted } }
         override suspend fun getById(id: String) = rows.value[id]
+        override fun observeById(id: String): Flow<TodoEntity?> = rows.map { it[id] }
         override suspend fun getPending() = rows.value.values.filter { it.pendingSync }
         override suspend fun upsert(todo: TodoEntity) {
             rows.value = rows.value + (todo.id to todo)

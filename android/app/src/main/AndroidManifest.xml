@@ -5,6 +5,20 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
+    <!-- Alarms & Enforcement (HOME-4). The overlay is the phone's soft lock (HOME-87). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission
+        android:name="android.permission.SCHEDULE_EXACT_ALARM"
+        android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <!-- systemExempted: the type for an exact-alarm app keeping its alarm going. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+
     <application
         android:name=".HomeApplication"
         android:allowBackup="true"
@@ -45,6 +59,40 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/shopping_widget_info" />
         </receiver>
+
+        <!-- HOME-4: a to-do's alarm or reminder firing, and the engine that keeps an alarm going. -->
+        <receiver
+            android:name=".alarm.EnforcementReceiver"
+            android:exported="false" />
+
+        <!-- Alarms are re-scheduled after a reboot, an update, or a clock / time-zone change. -->
+        <receiver
+            android:name=".alarm.RescheduleReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
+        <service
+            android:name=".alarm.EnforcementService"
+            android:exported="false"
+            android:foregroundServiceType="systemExempted" />
+
+        <!-- Opened by the alarm's full-screen intent when the phone is locked or the screen is off. -->
+        <activity
+            android:name=".alarm.AlarmActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleInstance"
+            android:showWhenLocked="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Home"
+            android:turnScreenOn="true" />
 
         <!-- WorkManager is initialized on demand by HomeApplication (Configuration.Provider)
              so that Hilt can inject workers. Remove the default startup initializer. -->

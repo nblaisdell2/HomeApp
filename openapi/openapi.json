@@ -502,6 +502,12 @@
             "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
             "description": "End of the enforcement window; before start means it crosses midnight (local HH:mm)"
           },
+          "dismissDelaySeconds": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 3600,
+            "description": "Alarms only: how long Dismiss stays locked after firing"
+          },
           "recurrence": {
             "$ref": "#/components/schemas/TodoRecurrence"
           },
@@ -585,6 +591,12 @@
             "type": "string",
             "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
             "description": "End of the enforcement window; before start means it crosses midnight (local HH:mm)"
+          },
+          "dismissDelaySeconds": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 3600,
+            "description": "Alarms only: how long Dismiss stays locked after firing"
           },
           "recurrence": {
             "$ref": "#/components/schemas/TodoRecurrence"
@@ -706,6 +718,16 @@
             },
             "maxItems": 50
           },
+          "silencedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When its alarm was silenced"
+          },
+          "releasedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When its alarm or block ended (dismissed or overridden)"
+          },
           "modifiedAt": {
             "type": "string",
             "format": "date-time",
@@ -764,6 +786,16 @@
               "format": "uuid"
             },
             "maxItems": 50
+          },
+          "silencedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When its alarm was silenced"
+          },
+          "releasedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When its alarm or block ended (dismissed or overridden)"
           },
           "modifiedAt": {
             "type": "string",

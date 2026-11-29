@@ -1,8 +1,10 @@
-package com.nblaisdell.home.alarmproto
+package com.nblaisdell.home.alarm
 
 import android.os.SystemClock
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -11,10 +13,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -30,23 +35,31 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import com.nblaisdell.home.alarmproto.AlarmProto.Phase
+import com.nblaisdell.home.data.local.TodoEntity
+import com.nblaisdell.home.data.todo.TodoStep
+import com.nblaisdell.home.data.todo.TodoType
 import com.nblaisdell.home.ui.theme.HomeTheme
 import kotlinx.coroutines.delay
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
-/** The alarm screen, shared by the lock-screen activity and the overlay window. */
+/**
+ * The alarm screen (HOME-26), shared by the lock-screen [AlarmActivity] and the phone's overlay:
+ * clock, the to-do's title and checkable steps, Silence, a Dismiss that unlocks after the delay,
+ * and Emergency call.
+ */
 @Composable
-fun AlarmProtoScreen(
-    state: AlarmProto.State,
+fun EnforcementScreen(
+    state: EnforcementState.State,
     onSilence: () -> Unit,
     onDismiss: () -> Unit,
     onEmergencyCall: () -> Unit,
+    onToggleStep: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val spacing = HomeTheme.spacing
+    val alarm = state.current
     // Ticks every second: drives the clock and the Dismiss countdown.
     val tick by produceState(SystemClock.elapsedRealtime()) {
         while (true) {
@@ -55,7 +68,6 @@ fun AlarmProtoScreen(
         }
     }
     val now = remember(tick) { LocalTime.now() }
-    val dismissRemaining = AlarmProto.dismissRemainingMillis(state, tick)
     Surface(
         modifier = modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.primaryContainer,
@@ -65,31 +77,40 @@ fun AlarmProtoScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .safeDrawingPadding()
+                .verticalScroll(rememberScrollState())
                 .padding(spacing.large),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(spacing.medium, Alignment.CenterVertically),
         ) {
             Icon(Icons.Outlined.Alarm, contentDescription = null, modifier = Modifier.size(72.dp))
+            Text(now.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)), style = MaterialTheme.typography.displayLarge)
+            if (alarm == null) return@Column
+            Text(alarm.todo.title, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
             Text(
-                now.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)),
-                style = MaterialTheme.typography.displayLarge,
-            )
-            Text(AlarmProto.TITLE, style = MaterialTheme.typography.headlineMedium)
-            Text(
-                if (state.phase == Phase.Silenced) "Silenced. This stays up until you dismiss it." else "Ringing",
+                if (alarm.silenced) "Silenced. This stays up until you dismiss it." else "Ringing",
                 style = MaterialTheme.typography.bodyLarge,
                 textAlign = TextAlign.Center,
             )
-            Text("HOME-76 prototype", style = MaterialTheme.typography.bodySmall)
+            if (state.alarms.size > 1) {
+                Text("${state.alarms.size - 1} more after this one", style = MaterialTheme.typography.bodySmall)
+            }
+            if (alarm.todo.steps.isNotEmpty()) {
+                Column(Modifier.widthIn(max = 360.dp).fillMaxWidth()) {
+                    alarm.todo.steps.forEach { step ->
+                        StepRow(step, checked = step.id in alarm.checkedStepIds, onToggle = { onToggleStep(step.id) })
+                    }
+                }
+            }
             Spacer(Modifier.height(spacing.large))
             val buttonWidth = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 360.dp)
-            if (state.phase != Phase.Silenced) {
+            if (!alarm.silenced) {
                 Button(onClick = onSilence, modifier = buttonWidth) { Text("Silence") }
             }
-            FilledTonalButton(onClick = onDismiss, enabled = dismissRemaining == 0L, modifier = buttonWidth) {
-                Text(if (dismissRemaining == 0L) "Dismiss" else "Dismiss in ${formatCountdown(dismissRemaining)}")
+            val remaining = alarm.dismissRemainingMillis(tick)
+            FilledTonalButton(onClick = onDismiss, enabled = remaining == 0L, modifier = buttonWidth) {
+                Text(if (remaining == 0L) "Dismiss" else "Dismiss in ${formatCountdown(remaining)}")
             }
             TextButton(onClick = onEmergencyCall) {
                 Icon(Icons.Outlined.Call, contentDescription = null)
@@ -100,16 +121,36 @@ fun AlarmProtoScreen(
     }
 }
 
-/** 95_000 -> "1:35" (rounded up, so it never shows 0:00 while still locked). */
-private fun formatCountdown(millis: Long): String {
+@Composable
+private fun StepRow(step: TodoStep, checked: Boolean, onToggle: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onToggle),
+    ) {
+        Checkbox(checked = checked, onCheckedChange = { onToggle() })
+        Text(step.title, style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+/** 95_000 -> "1:35", rounded up so it never shows 0:00 while still locked. */
+internal fun formatCountdown(millis: Long): String {
     val seconds = (millis + 999) / 1000
     return "%d:%02d".format(seconds / 60, seconds % 60)
 }
 
 @Preview(widthDp = 400, heightDp = 800)
 @Composable
-private fun AlarmProtoScreenPreview() {
+private fun EnforcementScreenPreview() {
+    val todo = TodoEntity(
+        id = "t", title = "Take medication", type = TodoType.NEED, modifiedAt = 0,
+        steps = listOf(TodoStep("a", "Morning pills"), TodoStep("b", "Glass of water")),
+    )
     HomeTheme {
-        AlarmProtoScreen(AlarmProto.State(phase = Phase.Ringing), {}, {}, {})
+        EnforcementScreen(
+            EnforcementState.State(alarms = listOf(EnforcementState.ActiveAlarm(todo, null, checkedStepIds = setOf("a")))),
+            {}, {}, {}, {},
+        )
     }
 }

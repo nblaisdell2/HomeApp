@@ -36,6 +36,8 @@ data class TodoDraft(
     val enforcement: Enforcement = Enforcement.NONE,
     val enforceStart: LocalTime? = null,
     val enforceEnd: LocalTime? = null,
+    /** Alarms only: seconds Dismiss stays locked after it fires (HOME-28). */
+    val dismissDelaySeconds: Int? = null,
     val recurrence: Recurrence? = null,
     val weeklyTargetMinutes: Int? = null,
     val steps: List<TodoStep> = emptyList(),
@@ -52,6 +54,7 @@ fun TodoEntity.toDraft() = TodoDraft(
     enforcement = enforcement,
     enforceStart = enforceStart,
     enforceEnd = enforceEnd,
+    dismissDelaySeconds = dismissDelaySeconds,
     recurrence = recurrence,
     weeklyTargetMinutes = weeklyTargetMinutes,
     steps = steps,
@@ -80,6 +83,8 @@ class TodoRepository @Inject constructor(
     fun history(todoId: String): Flow<List<TodoOccurrenceEntity>> = occurrenceDao.observeForTodo(todoId)
 
     suspend fun get(id: String): TodoEntity? = todoDao.getById(id)
+
+    fun observe(id: String): Flow<TodoEntity?> = todoDao.observeById(id)
 
     suspend fun add(draft: TodoDraft): String {
         val id = UUID.randomUUID().toString()
@@ -149,6 +154,19 @@ class TodoRepository @Inject constructor(
             )
         }
 
+    /** Records that this occurrence's alarm was silenced (HOME-27); the other device goes quiet too. */
+    suspend fun silenceAlarm(instance: TodoInstance) {
+        changeOccurrence(instance) { it.copy(silencedAt = it.silencedAt ?: today.millis()) }
+    }
+
+    /**
+     * Ends this occurrence's alarm or block (dismissed, or overridden): it won't ring or block
+     * again, here or on the other device (HOME-74). The to-do itself stays open.
+     */
+    suspend fun releaseEnforcement(instance: TodoInstance) {
+        changeOccurrence(instance) { it.copy(releasedAt = it.releasedAt ?: today.millis()) }
+    }
+
     /** Plans an occurrence for [day], or back on its own day when null (HOME-78). */
     suspend fun planOn(instance: TodoInstance, day: LocalDate?): TodoOccurrenceEntity? =
         changeOccurrence(instance) { it.copy(plannedDate = day?.takeIf { d -> d != instance.date }) }
@@ -212,8 +230,10 @@ class TodoRepository @Inject constructor(
             dueTime = draft.dueTime,
             estimateMinutes = draft.estimateMinutes?.takeIf { it > 0 },
             enforcement = draft.enforcement,
-            enforceStart = draft.enforceStart.takeIf { draft.enforceEnd != null },
-            enforceEnd = draft.enforceEnd.takeIf { draft.enforceStart != null },
+            // Only blocking uses a window (HOME-24); alarms and reminders ring at the due time.
+            enforceStart = draft.enforceStart.takeIf { draft.enforceEnd != null && draft.enforcement == Enforcement.BLOCKING },
+            enforceEnd = draft.enforceEnd.takeIf { draft.enforceStart != null && draft.enforcement == Enforcement.BLOCKING },
+            dismissDelaySeconds = draft.dismissDelaySeconds?.takeIf { draft.enforcement == Enforcement.ALARM },
             weeklyTargetMinutes = if (recurring) draft.weeklyTargetMinutes?.takeIf { it > 0 } else null,
             steps = draft.steps.map { it.copy(title = it.title.trim()) }.filter { it.title.isNotEmpty() },
             pendingSync = true,

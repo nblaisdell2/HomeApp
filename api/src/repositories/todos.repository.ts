@@ -16,6 +16,7 @@ interface Row {
   enforcement: Todo['enforcement']
   enforce_start: string | null
   enforce_end: string | null
+  dismiss_delay_seconds: number | null
   rec_freq: Recurrence['freq'] | null
   rec_interval: number | null
   rec_weekdays: number | null
@@ -32,6 +33,7 @@ interface Row {
 
 const COLUMNS =
   'id, title, type, notes, due_date, due_time, estimate_minutes, enforcement, enforce_start, enforce_end, ' +
+  'dismiss_delay_seconds, ' +
   'rec_freq, rec_interval, rec_weekdays, rec_month_day, rec_starts_on, rec_ends_on, rec_carry_over, ' +
   'weekly_target_minutes, steps, modified_at, deleted, version'
 
@@ -66,6 +68,7 @@ function toTodo(r: Row): Todo {
     enforcement: r.enforcement,
     ...opt('enforceStart', r.enforce_start),
     ...opt('enforceEnd', r.enforce_end),
+    ...opt('dismissDelaySeconds', r.dismiss_delay_seconds),
     ...(recurrence ? { recurrence } : {}),
     ...opt('weeklyTargetMinutes', r.weekly_target_minutes),
     steps: r.steps,
@@ -104,8 +107,8 @@ export async function upsertTodo(
     `INSERT INTO todos (id, title, type, notes, due_date, due_time, estimate_minutes, enforcement,
                         enforce_start, enforce_end, rec_freq, rec_interval, rec_weekdays, rec_month_day,
                         rec_starts_on, rec_ends_on, rec_carry_over, weekly_target_minutes, steps,
-                        modified_at, deleted)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
+                        modified_at, deleted, dismiss_delay_seconds)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)
      ON CONFLICT (id) DO UPDATE
         SET title = EXCLUDED.title,
             type = EXCLUDED.type,
@@ -116,6 +119,7 @@ export async function upsertTodo(
             enforcement = EXCLUDED.enforcement,
             enforce_start = EXCLUDED.enforce_start,
             enforce_end = EXCLUDED.enforce_end,
+            dismiss_delay_seconds = EXCLUDED.dismiss_delay_seconds,
             rec_freq = EXCLUDED.rec_freq,
             rec_interval = EXCLUDED.rec_interval,
             rec_weekdays = EXCLUDED.rec_weekdays,
@@ -152,6 +156,7 @@ export async function upsertTodo(
       JSON.stringify(input.steps),
       input.modifiedAt,
       input.deleted ?? false,
+      input.dismissDelaySeconds ?? null,
     ],
   )
   if (written.rows[0]) return { applied: true, todo: toTodo(written.rows[0]) }

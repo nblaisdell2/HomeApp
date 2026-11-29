@@ -35,6 +35,8 @@ data class TodoEntity(
     val enforcement: Enforcement = Enforcement.NONE,
     @ColumnInfo(name = "enforce_start") val enforceStart: LocalTime? = null,
     @ColumnInfo(name = "enforce_end") val enforceEnd: LocalTime? = null,
+    /** Alarms only: how long Dismiss stays locked after it fires (HOME-28); null = the default. */
+    @ColumnInfo(name = "dismiss_delay_seconds") val dismissDelaySeconds: Int? = null,
     /** Null for a one-off to-do; the other rec_ columns are then unused. */
     @ColumnInfo(name = "rec_freq") val recFreq: Frequency? = null,
     @ColumnInfo(name = "rec_interval") val recInterval: Int? = null,
@@ -82,6 +84,9 @@ interface TodoDao {
 
     @Query("SELECT * FROM todos WHERE id = :id")
     suspend fun getById(id: String): TodoEntity?
+
+    @Query("SELECT * FROM todos WHERE id = :id")
+    fun observeById(id: String): Flow<TodoEntity?>
 
     @Query("SELECT * FROM todos WHERE pending_sync = 1")
     suspend fun getPending(): List<TodoEntity>

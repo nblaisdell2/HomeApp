@@ -100,6 +100,14 @@ describe('PUT /v1/todos/:id', () => {
     expect(res.json().todo.recurrence).toEqual({ freq: 'daily', interval: 2, startsOn: '2026-11-01', carryOver: true })
   })
 
+  it('round-trips an alarm with its dismiss delay, and clears the delay when omitted', async () => {
+    const id = randomUUID()
+    const alarm = (await put(id, base({ enforcement: 'alarm', dueTime: '07:00', dismissDelaySeconds: 120 }))).json()
+    expect(alarm.todo).toMatchObject({ enforcement: 'alarm', dueTime: '07:00', dismissDelaySeconds: 120 })
+    const plain = (await put(id, base({ modifiedAt: at(1) }))).json()
+    expect(plain.todo).not.toHaveProperty('dismissDelaySeconds')
+  })
+
   it('clears omitted optional fields on a later write (full replacement)', async () => {
     const id = randomUUID()
     await put(id, base({ dueDate: '2026-12-01', estimateMinutes: 30 }))
@@ -145,6 +153,8 @@ describe('PUT /v1/todos/:id', () => {
     ['a due date on a recurring to-do', { dueDate: '2026-12-01', recurrence: { freq: 'daily', interval: 1, startsOn: '2026-11-30', carryOver: false } }],
     ['a weekly target on a one-off', { weeklyTargetMinutes: 60 }],
     ['half an enforcement window', { enforceStart: '06:00' }],
+    ['a negative dismiss delay', { dismissDelaySeconds: -1 }],
+    ['a dismiss delay over an hour', { dismissDelaySeconds: 3601 }],
     ['duplicate step ids', { steps: [{ id: '00000000-0000-4000-8000-000000000001', title: 'a' }, { id: '00000000-0000-4000-8000-000000000001', title: 'b' }] }],
   ])('rejects %s', async (_name, overrides) => {
     expect((await put(randomUUID(), base(overrides))).statusCode).toBe(400)
