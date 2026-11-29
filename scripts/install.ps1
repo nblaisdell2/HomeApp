@@ -22,7 +22,9 @@ $task = if ($Release) { ':app:assembleRelease' } else { ':app:assembleDebug' }
 
 Push-Location (Join-Path $root 'android')
 try {
-  & .\gradlew.bat $task
+  # Build with JAVA_HOME's JDK only. Left to auto-detect, Gradle can pick another JDK 25 on the PC
+  # for its daemon (VS Code's bundled runtime, say), which has no jlink and fails the build.
+  & .\gradlew.bat $task '-Dorg.gradle.java.installations.auto-detect=false' "-Dorg.gradle.java.installations.paths=$env:JAVA_HOME"
   if ($LASTEXITCODE -ne 0) { throw "Gradle build failed ($task)" }
 } finally {
   Pop-Location
