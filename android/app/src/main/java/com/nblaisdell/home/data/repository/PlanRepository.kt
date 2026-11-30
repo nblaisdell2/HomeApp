@@ -10,12 +10,20 @@ import com.nblaisdell.home.data.sync.SyncScheduler
 import com.nblaisdell.home.data.todo.Today
 import com.nblaisdell.home.data.todo.TodoInstance
 import com.nblaisdell.home.data.todo.clampBlock
+import com.nblaisdell.home.data.todo.copyWeek
 import com.nblaisdell.home.data.todo.plannedDateFor
+import com.nblaisdell.home.data.todo.weekOf
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import java.time.LocalDate
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
+
+/** What copying into a week did (HOME-79): blocks it created, and blocks it moved (as they were before). */
+data class PlaceResult(val created: List<String> = emptyList(), val moved: List<PlannedBlockEntity> = emptyList()) {
+    val count: Int get() = created.size + moved.size
+}
 
 /**
  * Time blocks on the weekly plan (HOME-5). Every write marks the block for upload and asks for a
@@ -83,19 +91,114 @@ class PlanRepository @Inject constructor(
         write(existing.copy(deleted = false))
     }
 
-    private suspend fun write(block: PlannedBlockEntity) {
+    // ---- Starting a week from last week or the typical week (HOME-79) ----
+
+    /**
+     * Copies last week's plan into the week starting [monday]; open one-offs' blocks move rather
+     * than copy (see [copyWeek]). Returns what changed, for Undo ([undoPlace]).
+     */
+    suspend fun copyLastWeek(monday: LocalDate): PlaceResult {
+        val source = dao.getPlannedBetween(monday.minusWeeks(1), monday.minusDays(1))
+        return placeAll(monday, source)
+    }
+
+    /** Places the saved typical week into the week starting [monday]; returns what changed, for Undo. */
+    suspend fun applyTemplate(monday: LocalDate): PlaceResult = placeAll(monday, dao.getTemplate())
+
+    /**
+     * Saves the week starting [monday] as the typical week, replacing the one saved before (its
+     * rows are tombstoned). Returns how many blocks it holds.
+     */
+    suspend fun saveTemplate(monday: LocalDate): Int {
+        val blocks = dao.getPlannedBetween(monday, monday.plusDays(6))
         transaction {
-            val previous = dao.getById(block.id)
-            dao.upsert(
-                block.copy(
-                    modifiedAt = maxOf(nextModifiedAt(previous?.modifiedAt ?: 0), today.millis()),
-                    serverVersion = previous?.serverVersion ?: block.serverVersion,
-                    pendingSync = true,
-                ),
-            )
+            dao.getTemplate().forEach { upsertPending(it.copy(deleted = true)) }
+            blocks.forEach { block ->
+                upsertPending(
+                    PlannedBlockEntity(
+                        id = UUID.randomUUID().toString(),
+                        todoId = block.todoId,
+                        template = true,
+                        weekday = block.date!!.dayOfWeek.value,
+                        startMinute = block.startMinute,
+                        minutes = block.minutes,
+                        modifiedAt = 0,
+                    ),
+                )
+            }
         }
         syncScheduler.requestSync()
+        return blocks.size
+    }
+
+    /**
+     * Undo for a copy: removes the blocks it created and puts the ones it moved back where they
+     * were (unless they've been changed since).
+     */
+    suspend fun undoPlace(result: PlaceResult) {
+        val touched = transaction {
+            val removed = result.created.mapNotNull { id ->
+                dao.getById(id)?.takeUnless { it.deleted }?.also { upsertPending(it.copy(deleted = true)) }
+            }
+            val restored = result.moved.mapNotNull { before ->
+                val now = dao.getById(before.id)?.takeUnless { it.deleted } ?: return@mapNotNull null
+                now.also { upsertPending(now.copy(date = before.date, startMinute = before.startMinute, minutes = before.minutes)) }
+            }
+            removed + restored
+        }
+        syncScheduler.requestSync()
+        touched.map { it.todoId to it.occurrenceDate }.distinct().forEach { (todoId, date) -> followPlannedDate(todoId, date) }
+    }
+
+    private suspend fun placeAll(monday: LocalDate, source: List<PlannedBlockEntity>): PlaceResult {
+        val drafts = copyWeek(
+            source = source,
+            week = weekOf(monday),
+            today = today.now(),
+            todos = todoRepository.todos.first(),
+            occurrences = todoRepository.occurrences.first(),
+            existing = dao.getPlanned(),
+        )
+        if (drafts.isEmpty()) return PlaceResult()
+        val blocks = drafts.map { draft ->
+            val (start, length) = clampBlock(draft.startMinute, draft.minutes)
+            draft.moves?.copy(date = draft.date, startMinute = start, minutes = length)
+                ?: PlannedBlockEntity(
+                    id = UUID.randomUUID().toString(),
+                    todoId = draft.instance.todo.id,
+                    occurrenceDate = if (draft.instance.recurring) draft.instance.date else null,
+                    date = draft.date,
+                    startMinute = start,
+                    minutes = length,
+                    modifiedAt = 0,
+                )
+        }
+        transaction { blocks.forEach { upsertPending(it) } }
+        syncScheduler.requestSync()
+        blocks.map { it.todoId to it.occurrenceDate }.distinct().forEach { (todoId, date) -> followPlannedDate(todoId, date) }
+        val movedIds = drafts.mapNotNull { it.moves?.id }.toSet()
+        return PlaceResult(
+            created = blocks.map { it.id }.filter { it !in movedIds },
+            moved = drafts.mapNotNull { it.moves },
+        )
+    }
+
+    private suspend fun write(block: PlannedBlockEntity) {
+        transaction { upsertPending(block) }
+        syncScheduler.requestSync()
         followPlannedDate(block.todoId, block.occurrenceDate)
+    }
+
+    /** Saves [block] for upload, with a modifiedAt after its last one. Call inside a transaction. */
+    private suspend fun upsertPending(block: PlannedBlockEntity) {
+        val previous = dao.getById(block.id)
+        dao.upsert(
+            block.copy(
+                modifiedAt = maxOf(nextModifiedAt(previous?.modifiedAt ?: 0), today.millis()),
+                serverVersion = previous?.serverVersion ?: block.serverVersion,
+                pendingSync = true,
+            ),
+        )
     }
 
     /** Keeps the occurrence's planned day on its earliest block; see [plannedDateFor]. */

@@ -7,6 +7,7 @@ import com.nblaisdell.home.data.local.PlannedBlockEntity
 import com.nblaisdell.home.data.local.TimeBudgetEntity
 import com.nblaisdell.home.data.local.TodoEntity
 import com.nblaisdell.home.data.local.TodoOccurrenceEntity
+import com.nblaisdell.home.data.repository.PlaceResult
 import com.nblaisdell.home.data.repository.PlanRepository
 import com.nblaisdell.home.data.repository.TimeBudgetRepository
 import com.nblaisdell.home.data.todo.Plan
@@ -54,6 +55,8 @@ data class TodoUiState(
     val weekStart: LocalDate = LocalDate.EPOCH,
     /** The Week tab's grid, only built while that tab shows. */
     val week: WeekGrid? = null,
+    /** Whether a typical week has been saved (HOME-79). */
+    val hasTemplate: Boolean = false,
 ) {
     val isEmpty: Boolean get() = sections.isEmpty()
 }
@@ -107,7 +110,7 @@ class TodoViewModel @Inject constructor(
     private val weekBlocks = weekStart.flatMapLatest { monday -> planRepository.week(monday).map { monday to it } }
 
     val uiState: StateFlow<TodoUiState> =
-        combine(data, tab, planDay, weekBlocks) { d, tabName, dayText, (monday, blocks) ->
+        combine(data, tab, planDay, weekBlocks, planRepository.template) { d, tabName, dayText, (monday, blocks), template ->
             val day = when (dayText) {
                 null -> d.date
                 "" -> null
@@ -130,6 +133,7 @@ class TodoViewModel @Inject constructor(
                 week = if (selectedTab == TodoTab.WEEK) {
                     weekGrid(weekOf(monday), d.date, d.todos, d.occurrences, blocks, d.budgets, today.zone)
                 } else null,
+                hasTemplate = template.isNotEmpty(),
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TodoUiState())
 
@@ -150,6 +154,29 @@ class TodoViewModel @Inject constructor(
     /** Places an occurrence on the week grid (HOME-33). */
     fun placeBlock(instance: TodoInstance, date: LocalDate, startMinute: Int, minutes: Int) {
         viewModelScope.launch { planRepository.place(instance, date, startMinute, minutes) }
+    }
+
+    /** Fills the shown week from last week's plan (HOME-79); [onDone] gets what changed, for Undo. */
+    fun copyLastWeek(onDone: (PlaceResult) -> Unit = {}) {
+        val monday = uiState.value.weekStart
+        viewModelScope.launch { onDone(planRepository.copyLastWeek(monday)) }
+    }
+
+    /** Fills the shown week from the saved typical week; [onDone] gets what changed, for Undo. */
+    fun applyTemplate(onDone: (PlaceResult) -> Unit = {}) {
+        val monday = uiState.value.weekStart
+        viewModelScope.launch { onDone(planRepository.applyTemplate(monday)) }
+    }
+
+    /** Saves the shown week as the typical week; [onDone] gets how many blocks it holds. */
+    fun saveTemplate(onDone: (Int) -> Unit = {}) {
+        val monday = uiState.value.weekStart
+        viewModelScope.launch { onDone(planRepository.saveTemplate(monday)) }
+    }
+
+    /** Undo for a copy: removes the blocks it made and moves back the ones it moved. */
+    fun undoPlace(result: PlaceResult) {
+        viewModelScope.launch { planRepository.undoPlace(result) }
     }
 
     /** Moves or resizes a block (HOME-34). */
