@@ -29,6 +29,7 @@ describe('PUT /v1/time-budgets/:id', () => {
     ['type', 'want', 600],
     ['day_start', '1', 360],
     ['day_end', '7', 1380],
+    ['plan_reminder', 'weekly', 9720],
   ])('stores a %s budget (key %s)', async (scope, key, minutes) => {
     const id = randomUUID()
     const res = await put(id, { scope, key, minutes, modifiedAt: at(0) })
@@ -45,6 +46,8 @@ describe('PUT /v1/time-budgets/:id', () => {
     ['type', 'event'],
     ['day_start', '0'],
     ['day_end', 'sun'],
+    ['plan_reminder', '1'],
+    ['plan_reminder', 'daily'],
     ['month', '1'],
   ])('rejects scope %s with key %s', async (scope, key) => {
     expect((await put(randomUUID(), { scope, key, minutes: 60, modifiedAt: at(0) })).statusCode).toBe(400)
@@ -58,6 +61,8 @@ describe('PUT /v1/time-budgets/:id', () => {
     expect((await put(randomUUID(), { scope: 'type', key: 'want', minutes: 10081, modifiedAt: at(0) })).statusCode).toBe(400)
     expect((await put(randomUUID(), { scope: 'day_end', key: '1', minutes: 1440, modifiedAt: at(0) })).statusCode).toBe(200)
     expect((await put(randomUUID(), { scope: 'day_end', key: '1', minutes: 1441, modifiedAt: at(0) })).statusCode).toBe(400)
+    expect((await put(randomUUID(), { scope: 'plan_reminder', key: 'weekly', minutes: 10079, modifiedAt: at(0) })).statusCode).toBe(200)
+    expect((await put(randomUUID(), { scope: 'plan_reminder', key: 'weekly', minutes: 10080, modifiedAt: at(0) })).statusCode).toBe(400)
   })
 
   it('removes an override with a tombstone and revives it with a newer write', async () => {

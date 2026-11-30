@@ -12,8 +12,15 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import com.nblaisdell.home.MainActivity
+import com.nblaisdell.home.data.local.PlannedBlockEntity
+import com.nblaisdell.home.data.local.TodoEntity
+import com.nblaisdell.home.data.local.TodoOccurrenceEntity
 import com.nblaisdell.home.data.repository.PauseRepository
+import com.nblaisdell.home.data.repository.PlanRepository
+import com.nblaisdell.home.data.repository.TimeBudgetRepository
 import com.nblaisdell.home.data.repository.TodoRepository
+import com.nblaisdell.home.data.todo.PlanReminderSetting
+import com.nblaisdell.home.data.todo.weekPlanned
 import com.nblaisdell.home.di.ApplicationScope
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
@@ -44,18 +51,36 @@ class AlarmScheduler @Inject constructor(
     @ApplicationContext private val context: Context,
     private val todos: TodoRepository,
     private val pauses: PauseRepository,
+    private val plans: PlanRepository,
+    private val budgets: TimeBudgetRepository,
+    private val planning: PlanningPrefs,
     private val settings: DataStore<Preferences>,
     @ApplicationScope private val scope: CoroutineScope,
 ) {
     private val alarmManager = context.getSystemService(AlarmManager::class.java)
     private val mutex = Mutex()
 
+    /** Everything the schedule depends on. */
+    private data class Inputs(
+        val todos: List<TodoEntity>,
+        val occurrences: List<TodoOccurrenceEntity>,
+        val pauses: List<PauseSpan>,
+        val blocks: List<PlannedBlockEntity>,
+        val snoozes: Map<String, Long>,
+        val planReminder: PlanReminderSetting,
+    )
+
     @OptIn(FlowPreview::class)
     fun start() {
         scope.launch {
-            combine(todos.todos, todos.occurrences, pauses.spans) { t, o, p -> Triple(t, o, p) }
+            val todoInputs = combine(todos.todos, todos.occurrences, pauses.spans) { t, o, p -> Triple(t, o, p) }
+            val planInputs = combine(plans.planned, planning.snoozes, budgets.planReminder) { b, s, r -> Triple(b, s, r) }
+            combine(todoInputs, planInputs) { (t, o, p), (b, s, r) -> Inputs(t, o, p, b, s, r) }
                 .debounce(DEBOUNCE_MS)
-                .collect { (t, o, p) -> apply(nextTriggers(t, o, System.currentTimeMillis(), ZoneId.systemDefault(), p)) }
+                .collect { inputs ->
+                    apply(triggersFor(inputs))
+                    clearPlanReminderIfDone(inputs)
+                }
         }
     }
 
@@ -65,11 +90,31 @@ class AlarmScheduler @Inject constructor(
      * e.g. after an alarm fires and its next occurrence is due.
      */
     suspend fun rescheduleAll(force: Boolean = true) {
-        val triggers = nextTriggers(
-            todos.todos.first(), todos.occurrences.first(), System.currentTimeMillis(), ZoneId.systemDefault(),
-            pauses.currentSpans(),
+        val inputs = Inputs(
+            todos.todos.first(), todos.occurrences.first(), pauses.currentSpans(),
+            plans.planned.first(), planning.snoozes.first(), budgets.planReminder.first(),
         )
-        apply(triggers, force)
+        apply(triggersFor(inputs), force)
+    }
+
+    /** Each to-do's triggers (block starts included, HOME-80) and the weekly planning reminder (HOME-36). */
+    private fun triggersFor(inputs: Inputs): List<Trigger> {
+        val now = System.currentTimeMillis()
+        val zone = ZoneId.systemDefault()
+        return nextTriggers(inputs.todos, inputs.occurrences, now, zone, inputs.pauses, inputs.blocks, inputs.snoozes) +
+            listOfNotNull(nextPlanReminder(inputs.planReminder, inputs.blocks, now, zone, inputs.pauses))
+    }
+
+    /**
+     * Takes the planning reminder off screen once its week has a block (planned here or on the
+     * other device) or the reminder was turned off.
+     */
+    private suspend fun clearPlanReminderIfDone(inputs: Inputs) {
+        val week = planning.notifiedWeek() ?: return
+        if (!inputs.planReminder.enabled || weekPlanned(week, inputs.blocks)) {
+            EnforcementNotifications.cancelPlanReminder(context)
+            planning.setNotifiedWeek(null)
+        }
     }
 
     /**
@@ -125,26 +170,28 @@ class AlarmScheduler @Inject constructor(
             intent.putExtra(EnforcementReceiver.EXTRA_TODO_ID, trigger.todoId)
                 .putExtra(EnforcementReceiver.EXTRA_KIND, trigger.kind.name)
                 .putExtra(EnforcementReceiver.EXTRA_DATE, trigger.date?.toString())
+                .putExtra(EnforcementReceiver.EXTRA_BLOCK_ID, trigger.blockId)
         }
         return PendingIntent.getBroadcast(
             context, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
     }
 
-    private fun entry(trigger: Trigger) = "${trigger.key}@${trigger.atMillis}"
+    /** What's remembered per slot; a block-start reminder includes its block, so switching blocks re-sets the slot. */
+    private fun entry(trigger: Trigger) = "${trigger.key}@${trigger.atMillis}" + trigger.blockId?.let { "#$it" }.orEmpty()
 
     companion object {
         private const val TAG = "AlarmScheduler"
         private const val DEBOUNCE_MS = 300L
         private val SCHEDULED = stringSetPreferencesKey("enforcement.scheduled")
 
-        /** Reads a trigger back from the receiver's intent. */
-        fun triggerFrom(intent: Intent): Triple<String, TriggerKind, LocalDate?>? {
+        /** Reads a trigger back from the receiver's intent (its time isn't carried, so it's 0). */
+        fun triggerFrom(intent: Intent): Trigger? {
             val todoId = intent.getStringExtra(EnforcementReceiver.EXTRA_TODO_ID) ?: return null
             val kind = intent.getStringExtra(EnforcementReceiver.EXTRA_KIND)
                 ?.let { runCatching { TriggerKind.valueOf(it) }.getOrNull() } ?: return null
             val date = intent.getStringExtra(EnforcementReceiver.EXTRA_DATE)?.let(LocalDate::parse)
-            return Triple(todoId, kind, date)
+            return Trigger(todoId, kind, date, 0, intent.getStringExtra(EnforcementReceiver.EXTRA_BLOCK_ID))
         }
     }
 }

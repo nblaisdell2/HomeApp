@@ -41,6 +41,9 @@ class PlanRepository @Inject constructor(
     /** The saved typical week (HOME-79). */
     val template: Flow<List<PlannedBlockEntity>> = dao.observeTemplate()
 
+    /** One block, removed or not. */
+    suspend fun block(id: String): PlannedBlockEntity? = dao.getById(id)
+
     /** Places [instance] on [date] at [startMinute] for [minutes]; returns the new block's id. */
     suspend fun place(instance: TodoInstance, date: LocalDate, startMinute: Int, minutes: Int): String {
         val id = UUID.randomUUID().toString()

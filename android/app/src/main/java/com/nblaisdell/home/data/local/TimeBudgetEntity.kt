@@ -38,6 +38,10 @@ interface TimeBudgetDao {
     @Query("SELECT * FROM time_budgets WHERE id = :id")
     suspend fun getById(id: String): TimeBudgetEntity?
 
+    /** One setting, tombstoned or not (a tombstone can mean "off", as for the planning reminder). */
+    @Query("SELECT * FROM time_budgets WHERE id = :id")
+    fun observeById(id: String): Flow<TimeBudgetEntity?>
+
     @Query("SELECT * FROM time_budgets WHERE pending_sync = 1")
     suspend fun getPending(): List<TimeBudgetEntity>
 

@@ -9,7 +9,14 @@ import android.content.Intent
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.nblaisdell.home.MainActivity
+import androidx.core.net.toUri
+import com.nblaisdell.home.data.local.PlannedBlockEntity
 import com.nblaisdell.home.data.local.TodoEntity
+import com.nblaisdell.home.data.todo.formatClock
+import com.nblaisdell.home.data.todo.formatMinutes
+import com.nblaisdell.home.ui.navigation.AppLink
+import com.nblaisdell.home.ui.navigation.AppLinks
+import java.time.LocalDate
 
 /**
  * The alarm's ongoing notification (HOME-29) and reminders. The alarm channel has no sound of
@@ -128,6 +135,94 @@ object EnforcementNotifications {
             manager.notify("reminder", todo.id.hashCode(), notification)
         }
     }
+
+    // ---- Weekly planning (HOME-36, HOME-80) ----
+
+    private fun ensurePlanningChannel(context: Context) {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        if (manager.getNotificationChannel(PLANNING_CHANNEL) == null) {
+            manager.createNotificationChannel(
+                NotificationChannel(PLANNING_CHANNEL, "Planning", NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = "When a planned block starts, and the weekly planning reminder"
+                },
+            )
+        }
+    }
+
+    private fun notify(context: Context, tag: String, id: Int, notification: Notification) {
+        val manager = NotificationManagerCompat.from(context)
+        if (manager.areNotificationsEnabled()) {
+            @Suppress("MissingPermission") // checked just above
+            manager.notify(tag, id, notification)
+        }
+    }
+
+    private fun openApp(context: Context, link: AppLink, key: String) = PendingIntent.getActivity(
+        context, 0, AppLinks.intent(context, link).setData("home://open/$key".toUri()),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
+    /**
+     * "7:00pm: Reading (1h) starts now" when a planned block starts (HOME-80). Start opens the
+     * to-do list, Snooze 15 brings it back in a quarter hour, Reschedule opens the Week tab there.
+     */
+    fun postBlockStart(context: Context, todo: TodoEntity, block: PlannedBlockEntity) {
+        ensurePlanningChannel(context)
+        val snooze = PendingIntent.getBroadcast(
+            context, 0,
+            Intent(context, PlanningActionReceiver::class.java)
+                .setAction(PlanningActionReceiver.ACTION_SNOOZE)
+                .setData("home://block/${block.id}/snooze".toUri())
+                .putExtra(PlanningActionReceiver.EXTRA_BLOCK_ID, block.id),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val start = openApp(context, AppLink.TodoList, "block/${block.id}/start")
+        val reschedule = openApp(context, AppLink.Week(block.date!!), "block/${block.id}/reschedule")
+        val notification = NotificationCompat.Builder(context, PLANNING_CHANNEL)
+            .setSmallIcon(android.R.drawable.ic_popup_reminder)
+            .setContentTitle("${formatClock(block.startMinute)}: ${todo.title} (${formatMinutes(block.minutes)}) starts now")
+            .setContentText("Planned until ${formatClock(block.endMinute)}")
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(start)
+            .addAction(0, "Start", start)
+            .addAction(0, "Snooze 15 min", snooze)
+            .addAction(0, "Reschedule", reschedule)
+            .build()
+        notify(context, BLOCK_TAG, block.id.hashCode(), notification)
+    }
+
+    fun cancelBlockStart(context: Context, blockId: String) {
+        NotificationManagerCompat.from(context).cancel(BLOCK_TAG, blockId.hashCode())
+    }
+
+    /** "Plan your week" (HOME-36); tapping it opens the Week tab on the week to plan. */
+    fun postPlanReminder(context: Context, monday: LocalDate) {
+        ensurePlanningChannel(context)
+        val end = monday.plusDays(6)
+        val range = "${monday.format(SHORT_DATE)} – ${end.format(SHORT_DATE)}"
+        val notification = NotificationCompat.Builder(context, PLANNING_CHANNEL)
+            .setSmallIcon(android.R.drawable.ic_menu_my_calendar)
+            .setContentTitle("Plan your week")
+            .setContentText("Put $range's to-dos into time blocks.")
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(openApp(context, AppLink.Week(monday), "plan/$monday"))
+            .build()
+        notify(context, PLAN_TAG, PLAN_ID, notification)
+    }
+
+    fun cancelPlanReminder(context: Context) {
+        NotificationManagerCompat.from(context).cancel(PLAN_TAG, PLAN_ID)
+    }
+
+    private const val PLANNING_CHANNEL = "planning"
+    private const val BLOCK_TAG = "block"
+    private const val PLAN_TAG = "plan"
+    private const val PLAN_ID = 4_101
+    private val SHORT_DATE = java.time.format.DateTimeFormatter.ofPattern("MMM d", java.util.Locale.US)
 
     private fun serviceAction(context: Context, action: String, requestCode: Int) = PendingIntent.getService(
         context, requestCode, Intent(context, EnforcementService::class.java).setAction(action),

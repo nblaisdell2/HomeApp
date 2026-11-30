@@ -65,6 +65,11 @@
             android:name=".alarm.EnforcementReceiver"
             android:exported="false" />
 
+        <!-- HOME-80: "Snooze 15 min" on a planned block's start reminder. -->
+        <receiver
+            android:name=".alarm.PlanningActionReceiver"
+            android:exported="false" />
+
         <!-- Alarms are re-scheduled after a reboot, an update, or a clock / time-zone change. -->
         <receiver
             android:name=".alarm.RescheduleReceiver"

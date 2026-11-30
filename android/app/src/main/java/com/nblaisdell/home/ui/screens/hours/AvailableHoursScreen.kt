@@ -29,6 +29,11 @@ import com.nblaisdell.home.data.todo.formatMinutes
 import com.nblaisdell.home.data.todo.DEFAULT_DAY_END
 import com.nblaisdell.home.data.todo.DEFAULT_DAY_START
 import com.nblaisdell.home.data.todo.DayWindow
+import com.nblaisdell.home.data.todo.PlanReminderSetting
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Switch
 import com.nblaisdell.home.data.todo.dayWindow
 import com.nblaisdell.home.data.todo.formatClock
 import androidx.compose.foundation.clickable
@@ -76,6 +81,14 @@ class AvailableHoursViewModel @Inject constructor(private val repository: TimeBu
     fun setDayWindow(day: DayOfWeek, window: DayWindow?) {
         viewModelScope.launch { repository.setDayWindow(day, window?.let { it.start..it.end }) }
     }
+
+    val planReminder: StateFlow<PlanReminderSetting> =
+        repository.planReminder.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PlanReminderSetting())
+
+    /** The weekly planning reminder (HOME-36): on or off, and its day and time. */
+    fun setPlanReminder(setting: PlanReminderSetting) {
+        viewModelScope.launch { repository.setPlanReminder(setting) }
+    }
 }
 
 /**
@@ -86,12 +99,15 @@ class AvailableHoursViewModel @Inject constructor(private val repository: TimeBu
 @Composable
 fun AvailableHoursScreen(onBack: () -> Unit, viewModel: AvailableHoursViewModel = hiltViewModel()) {
     val budgets by viewModel.budgets.collectAsStateWithLifecycle()
+    val planReminder by viewModel.planReminder.collectAsStateWithLifecycle()
     AvailableHoursContent(
         budgets,
         onBack,
         onSetWeekday = viewModel::setWeekday,
         onSetTypeTarget = viewModel::setTypeTarget,
         onSetDayWindow = viewModel::setDayWindow,
+        planReminder = planReminder,
+        onSetPlanReminder = viewModel::setPlanReminder,
     )
 }
 
@@ -102,7 +118,10 @@ internal fun AvailableHoursContent(
     onSetWeekday: (DayOfWeek, Int) -> Unit,
     onSetTypeTarget: (TodoType, Int) -> Unit = { _, _ -> },
     onSetDayWindow: (DayOfWeek, DayWindow?) -> Unit = { _, _ -> },
+    planReminder: PlanReminderSetting = PlanReminderSetting(),
+    onSetPlanReminder: (PlanReminderSetting) -> Unit = {},
 ) {
+    var editingReminder by remember { mutableStateOf(false) }
     fun weekday(day: DayOfWeek) = budgets.firstOrNull { it.scope == BudgetScope.WEEKDAY && it.key == day.value.toString() }?.minutes
     fun typeTarget(type: TodoType) = budgets.firstOrNull { it.scope == BudgetScope.TYPE && it.key == type.name.lowercase() }?.minutes
     val total = DayOfWeek.entries.sumOf { weekday(it) ?: 0 }
@@ -175,7 +194,37 @@ internal fun AvailableHoursContent(
                     modifier = Modifier.clickable(onClickLabel = "Change") { editingWindow = day },
                 )
             }
+            item {
+                HorizontalDivider(Modifier.padding(vertical = HomeTheme.spacing.small))
+                ListItem(
+                    headlineContent = { Text("Weekly planning reminder") },
+                    supportingContent = {
+                        Text(
+                            if (planReminder.enabled) {
+                                "${dayName(planReminder.day)}s at ${formatClock(planReminder.minuteOfDay)}, on both devices, unless the week is already planned."
+                            } else {
+                                "Off"
+                            },
+                        )
+                    },
+                    trailingContent = {
+                        Switch(
+                            checked = planReminder.enabled,
+                            onCheckedChange = { onSetPlanReminder(planReminder.copy(enabled = it)) },
+                        )
+                    },
+                    modifier = Modifier.clickable(onClickLabel = "Change the day and time") { editingReminder = true },
+                )
+            }
         }
+    }
+
+    if (editingReminder) {
+        PlanReminderDialog(
+            initial = planReminder,
+            onSave = { onSetPlanReminder(it.copy(enabled = true)) },
+            onDismiss = { editingReminder = false },
+        )
     }
 
     editingWindow?.let { day ->
@@ -216,6 +265,37 @@ private fun DayWindowDialog(
         confirmButton = {
             TextButton(onClick = {
                 onSave(DayWindow(start, end))
+                onDismiss()
+            }) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+private fun dayName(day: DayOfWeek) = day.name.lowercase().replaceFirstChar(Char::uppercase)
+
+/** The planning reminder's day and time, in half-hour steps. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PlanReminderDialog(initial: PlanReminderSetting, onSave: (PlanReminderSetting) -> Unit, onDismiss: () -> Unit) {
+    var day by remember { mutableStateOf(initial.day) }
+    var minute by remember { mutableIntStateOf(initial.minuteOfDay) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Planning reminder") },
+        text = {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(HomeTheme.spacing.small)) {
+                    DayOfWeek.entries.forEach { d ->
+                        FilterChip(selected = d == day, onClick = { day = d }, label = { Text(dayName(d).take(3)) })
+                    }
+                }
+                ClockStepper("At", minute, onChange = { minute = it }, min = 0, max = 1410)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                onSave(PlanReminderSetting.of(day, minute))
                 onDismiss()
             }) { Text("Save") }
         },

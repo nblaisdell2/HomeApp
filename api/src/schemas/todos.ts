@@ -19,10 +19,11 @@ export const RecurrenceFrequency = NamedEnum('RecurrenceFrequency', ['daily', 'w
 export const OccurrenceStatus = NamedEnum('OccurrenceStatus', ['open', 'done', 'skipped'], 'State of one occurrence')
 export const TimeBudgetScope = NamedEnum(
   'TimeBudgetScope',
-  ['weekday', 'date', 'type', 'day_start', 'day_end'],
+  ['weekday', 'date', 'type', 'day_start', 'day_end', 'plan_reminder'],
   'weekday: hours available on an ISO weekday (key 1-7); date: override for one day (key YYYY-MM-DD); ' +
     'type: weekly target for a to-do type (key need|have|want); ' +
-    'day_start / day_end: where the week grid shows that ISO weekday starting and ending, in minutes from midnight (key 1-7)',
+    'day_start / day_end: where the week grid shows that ISO weekday starting and ending, in minutes from midnight (key 1-7); ' +
+    'plan_reminder: when the weekly planning reminder fires, in minutes from Monday 00:00 (key weekly; deleted = off)',
 )
 
 /** Local wall-clock time, e.g. 06:30. */

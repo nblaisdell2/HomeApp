@@ -28,7 +28,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
+import com.nblaisdell.home.ui.navigation.AppLink
+import com.nblaisdell.home.ui.navigation.AppLinks
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -67,7 +70,24 @@ class TodoViewModel @Inject constructor(
     private val today: Today,
     private val savedState: SavedStateHandle,
     tracker: SyncStatusTracker,
+    appLinks: AppLinks,
 ) : ViewModel() {
+
+    init {
+        // A notification opened the To-Do list or a week (HOME-36, HOME-80).
+        viewModelScope.launch {
+            appLinks.todo.filterNotNull().collect { link ->
+                when (link) {
+                    AppLink.TodoList -> selectTab(TodoTab.LIST)
+                    is AppLink.Week -> {
+                        selectWeek(link.date)
+                        selectTab(TodoTab.WEEK)
+                    }
+                }
+                appLinks.todo.value = null
+            }
+        }
+    }
 
     private val tab = savedState.getStateFlow(KEY_TAB, TodoTab.LIST.name)
 
