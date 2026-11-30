@@ -31,4 +31,12 @@ class HomeViewModelTest {
         assertEquals("1 left today · 2h free", todoSummary(1, 120))
         assertEquals("3 left today · overbooked by 30m", todoSummary(3, -30))
     }
+
+    @Test
+    fun `calendar tile counts what's coming up this week`() {
+        assertEquals("Nothing in the next 7 days", calendarSummary(0))
+        assertEquals("2 in the next 7 days", calendarSummary(2))
+        val tile = dashboardTiles(0, calendarSummary = calendarSummary(1)).single { it.destination == TopLevelDestination.Calendar }
+        assertEquals("1 in the next 7 days", tile.summary)
+    }
 }
