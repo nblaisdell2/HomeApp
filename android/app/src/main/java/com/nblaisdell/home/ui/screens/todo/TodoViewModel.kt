@@ -7,6 +7,7 @@ import com.nblaisdell.home.data.local.PlannedBlockEntity
 import com.nblaisdell.home.data.local.TimeBudgetEntity
 import com.nblaisdell.home.data.local.TodoEntity
 import com.nblaisdell.home.data.local.TodoOccurrenceEntity
+import com.nblaisdell.home.data.repository.PlaceResult
 import com.nblaisdell.home.data.repository.PlanRepository
 import com.nblaisdell.home.data.repository.TimeBudgetRepository
 import com.nblaisdell.home.data.todo.Plan
@@ -156,14 +157,14 @@ class TodoViewModel @Inject constructor(
         viewModelScope.launch { planRepository.place(instance, date, startMinute, minutes) }
     }
 
-    /** Fills the shown week from last week's plan (HOME-79); [onDone] gets the new blocks' ids, for Undo. */
-    fun copyLastWeek(onDone: (List<String>) -> Unit = {}) {
+    /** Fills the shown week from last week's plan (HOME-79); [onDone] gets what changed, for Undo. */
+    fun copyLastWeek(onDone: (PlaceResult) -> Unit = {}) {
         val monday = uiState.value.weekStart
         viewModelScope.launch { onDone(planRepository.copyLastWeek(monday)) }
     }
 
-    /** Fills the shown week from the saved typical week; [onDone] gets the new blocks' ids. */
-    fun applyTemplate(onDone: (List<String>) -> Unit = {}) {
+    /** Fills the shown week from the saved typical week; [onDone] gets what changed, for Undo. */
+    fun applyTemplate(onDone: (PlaceResult) -> Unit = {}) {
         val monday = uiState.value.weekStart
         viewModelScope.launch { onDone(planRepository.applyTemplate(monday)) }
     }
@@ -174,9 +175,9 @@ class TodoViewModel @Inject constructor(
         viewModelScope.launch { onDone(planRepository.saveTemplate(monday)) }
     }
 
-    /** Undo for a copy: removes the blocks it made. */
-    fun removeBlocks(ids: List<String>) {
-        viewModelScope.launch { planRepository.removeAll(ids) }
+    /** Undo for a copy: removes the blocks it made and moves back the ones it moved. */
+    fun undoPlace(result: PlaceResult) {
+        viewModelScope.launch { planRepository.undoPlace(result) }
     }
 
     /** Moves or resizes a block (HOME-34). */

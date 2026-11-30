@@ -35,6 +35,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDecoration
 import com.nblaisdell.home.data.local.PlannedBlockEntity
+import com.nblaisdell.home.data.repository.PlaceResult
 import com.nblaisdell.home.data.local.TodoOccurrenceEntity
 import com.nblaisdell.home.data.todo.OccurrenceStatus
 import kotlinx.coroutines.launch
@@ -116,7 +117,7 @@ fun TodoScreen(
             onCopyLastWeek = viewModel::copyLastWeek,
             onApplyTemplate = viewModel::applyTemplate,
             onSaveTemplate = viewModel::saveTemplate,
-            onRemoveBlocks = viewModel::removeBlocks,
+            onUndoPlace = viewModel::undoPlace,
         ),
     )
 }
@@ -142,13 +143,13 @@ data class TodoActions(
     /** Takes a block off the plan; the callback gets it, for Undo. */
     val onRemoveBlock: (blockId: String, (PlannedBlockEntity?) -> Unit) -> Unit = { _, _ -> },
     val onRestoreBlock: (blockId: String) -> Unit = {},
-    /** Fills the shown week from last week (HOME-79); the callback gets the new blocks' ids, for Undo. */
-    val onCopyLastWeek: ((List<String>) -> Unit) -> Unit = {},
-    /** Fills the shown week from the typical week; the callback gets the new blocks' ids. */
-    val onApplyTemplate: ((List<String>) -> Unit) -> Unit = {},
+    /** Fills the shown week from last week (HOME-79); the callback gets what changed, for Undo. */
+    val onCopyLastWeek: ((PlaceResult) -> Unit) -> Unit = {},
+    /** Fills the shown week from the typical week; the callback gets what changed, for Undo. */
+    val onApplyTemplate: ((PlaceResult) -> Unit) -> Unit = {},
     /** Saves the shown week as the typical week; the callback gets how many blocks it holds. */
     val onSaveTemplate: ((Int) -> Unit) -> Unit = {},
-    val onRemoveBlocks: (List<String>) -> Unit = {},
+    val onUndoPlace: (PlaceResult) -> Unit = {},
 )
 
 @Composable
@@ -178,12 +179,13 @@ fun TodoContent(state: TodoUiState, actions: TodoActions) {
     }
 
     /** After copying into the week (HOME-79): how many blocks were placed, with Undo. */
-    fun offerPlaced(ids: List<String>, from: String) {
-        if (ids.isEmpty()) {
+    fun offerPlaced(result: PlaceResult, from: String) {
+        if (result.count == 0) {
             tell("Nothing to place $from")
             return
         }
-        offerUndo("Placed ${ids.size} ${if (ids.size == 1) "block" else "blocks"} $from") { actions.onRemoveBlocks(ids) }
+        val moved = if (result.moved.isEmpty()) "" else ", ${result.moved.size} moved forward"
+        offerUndo("Placed ${result.count} ${if (result.count == 1) "block" else "blocks"} $from$moved") { actions.onUndoPlace(result) }
     }
 
     /** Deletes (HOME-23), then offers Undo: deletes are tombstones, so Undo just restores. */
@@ -259,8 +261,8 @@ fun TodoContent(state: TodoUiState, actions: TodoActions) {
                                 }
                             },
                             onOpenTodo = { editingId = it },
-                            onCopyLastWeek = { actions.onCopyLastWeek { ids -> offerPlaced(ids, "from last week") } },
-                            onApplyTemplate = { actions.onApplyTemplate { ids -> offerPlaced(ids, "from your typical week") } },
+                            onCopyLastWeek = { actions.onCopyLastWeek { result -> offerPlaced(result, "from last week") } },
+                            onApplyTemplate = { actions.onApplyTemplate { result -> offerPlaced(result, "from your typical week") } },
                             onSaveTemplate = {
                                 actions.onSaveTemplate { count ->
                                     tell("Saved as your typical week ($count ${if (count == 1) "block" else "blocks"})")
