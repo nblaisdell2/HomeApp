@@ -23,6 +23,7 @@ import com.nblaisdell.home.ui.screens.placeholder.PlaceholderScreen
 import com.nblaisdell.home.ui.screens.settings.SettingsScreen
 import com.nblaisdell.home.ui.screens.shopping.ShoppingScreen
 import com.nblaisdell.home.ui.screens.stores.StoresScreen
+import com.nblaisdell.home.ui.screens.review.WeeklyReviewScreen
 import com.nblaisdell.home.ui.screens.todo.TodoScreen
 
 /**
@@ -41,11 +42,13 @@ fun HomeNavHost(
     // A notification asked for a place in the To-Do screen; the screen itself picks the tab.
     if (appLinks != null) {
         LaunchedEffect(appLinks) {
-            appLinks.navigation.filterNotNull().collect {
+            appLinks.navigation.filterNotNull().collect { link ->
                 navController.navigateToTopLevel(TopLevelDestination.Todo)
                 // Switching to the tab restores its stack, which may have a screen (Available
-                // hours, Alarms) on top of To-Do; close those so the link's place shows.
+                // hours, Alarms, a review) on top of To-Do; close those so the link's place shows.
                 navController.popBackStack<TodoRoute>(inclusive = false)
+                // The planning reminder opens last week's review first (HOME-81); Back returns to To-Do.
+                if (link is AppLink.Review) navController.navigate(WeeklyReviewRoute(link.weekToPlan.minusWeeks(1).toString()))
                 appLinks.navigation.value = null
             }
         }
@@ -83,6 +86,20 @@ fun HomeNavHost(
                 TodoScreen(
                     onOpenHours = { navController.navigate(AvailableHoursRoute) },
                     onOpenAlarms = { navController.navigate(AlarmsRoute) },
+                    onOpenReview = { monday -> navController.navigate(WeeklyReviewRoute(monday.toString())) },
+                )
+            }
+            composable<WeeklyReviewRoute> {
+                WeeklyReviewScreen(
+                    onBack = { navController.popBackStack() },
+                    // Plan the next week: back to the To-Do screen's Week tab, on that week.
+                    onPlanWeek = { monday ->
+                        if (appLinks != null) {
+                            appLinks.open(AppLink.Week(monday))
+                        } else {
+                            navController.popBackStack()
+                        }
+                    },
                 )
             }
             composable<AlarmsRoute> { AlarmsScreen(onBack = { navController.popBackStack() }) }

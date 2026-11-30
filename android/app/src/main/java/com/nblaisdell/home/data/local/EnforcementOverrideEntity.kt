@@ -38,6 +38,13 @@ interface EnforcementOverrideDao {
     @Query("SELECT * FROM enforcement_overrides WHERE deleted = 0 ORDER BY overridden_at DESC LIMIT :limit")
     fun observeRecent(limit: Int): Flow<List<EnforcementOverrideEntity>>
 
+    /** Overrides that happened from [fromMillis] until (not including) [toMillis] (HOME-81). */
+    @Query(
+        """SELECT * FROM enforcement_overrides WHERE deleted = 0 AND overridden_at >= :fromMillis AND overridden_at < :toMillis
+           ORDER BY overridden_at""",
+    )
+    fun observeBetween(fromMillis: Long, toMillis: Long): Flow<List<EnforcementOverrideEntity>>
+
     @Query("SELECT * FROM enforcement_overrides WHERE id = :id")
     suspend fun getById(id: String): EnforcementOverrideEntity?
 
