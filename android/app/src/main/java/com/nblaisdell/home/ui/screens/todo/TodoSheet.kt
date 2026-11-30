@@ -69,10 +69,12 @@ fun TodoSheet(
     today: LocalDate = LocalDate.now(),
     onDelete: (() -> Unit)? = null,
     onShowHistory: (() -> Unit)? = null,
+    /** Adding only: the due date to start with (the day picked on the calendar, HOME-6). */
+    initialDueDate: LocalDate? = null,
 ) {
     val editing = initial != null
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var form by remember { mutableStateOf(initial ?: TodoDraft(title = "", type = defaultType)) }
+    var form by remember { mutableStateOf(initial ?: TodoDraft(title = "", type = defaultType, dueDate = initialDueDate)) }
     var estimateText by remember { mutableStateOf(form.estimateMinutes?.takeIf { it !in ESTIMATES }?.toString() ?: "") }
     val titleFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { if (!editing) titleFocus.requestFocus() }

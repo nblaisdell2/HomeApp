@@ -17,6 +17,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.nblaisdell.home.ui.screens.alarms.AlarmsScreen
+import com.nblaisdell.home.ui.screens.calendar.CalendarScreen
 import com.nblaisdell.home.ui.screens.home.HomeScreen
 import com.nblaisdell.home.ui.screens.hours.AvailableHoursScreen
 import com.nblaisdell.home.ui.screens.placeholder.PlaceholderScreen
@@ -104,9 +105,7 @@ fun HomeNavHost(
             }
             composable<AlarmsRoute> { AlarmsScreen(onBack = { navController.popBackStack() }) }
             composable<AvailableHoursRoute> { AvailableHoursScreen(onBack = { navController.popBackStack() }) }
-            composable<CalendarRoute> {
-                PlaceholderScreen(TopLevelDestination.Calendar, "This month and next, built from dated to-dos.")
-            }
+            composable<CalendarRoute> { CalendarScreen() }
             composable<ShoppingRoute> { ShoppingScreen(onOpenStores = { navController.navigate(StoresRoute) }) }
             composable<StoresRoute> { StoresScreen(onBack = { navController.popBackStack() }) }
             composable<EvercentRoute> {

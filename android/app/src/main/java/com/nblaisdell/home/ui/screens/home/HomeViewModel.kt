@@ -3,6 +3,11 @@ package com.nblaisdell.home.ui.screens.home
 import com.nblaisdell.home.data.repository.TimeBudgetRepository
 import com.nblaisdell.home.data.repository.TodoRepository
 import com.nblaisdell.home.data.todo.Today
+import com.nblaisdell.home.data.todo.UPCOMING_DAYS
+import com.nblaisdell.home.data.todo.calendarItems
+import com.nblaisdell.home.data.todo.calendarRange
+import com.nblaisdell.home.data.todo.upcomingCount
+import com.nblaisdell.home.data.todo.upcomingDays
 import com.nblaisdell.home.data.todo.TodoType
 import com.nblaisdell.home.data.todo.formatMinutes
 import com.nblaisdell.home.data.todo.planFor
@@ -51,9 +56,19 @@ internal fun todoSummary(leftToday: Int, freeMinutes: Int?): String {
     }
 }
 
-fun dashboardTiles(shoppingCount: Int, todoSummary: String = "Today's to-dos and the weekly plan") = listOf(
+/** "2 in the next 7 days" for the Calendar tile: open items in the calendar's Upcoming list. */
+internal fun calendarSummary(upcoming: Int): String = when (upcoming) {
+    0 -> "Nothing in the next $UPCOMING_DAYS days"
+    else -> "$upcoming in the next $UPCOMING_DAYS days"
+}
+
+fun dashboardTiles(
+    shoppingCount: Int,
+    todoSummary: String = "Today's to-dos and the weekly plan",
+    calendarSummary: String = "Upcoming dated to-dos",
+) = listOf(
     DashboardTile(TopLevelDestination.Todo, todoSummary),
-    DashboardTile(TopLevelDestination.Calendar, "Upcoming dated to-dos"),
+    DashboardTile(TopLevelDestination.Calendar, calendarSummary),
     DashboardTile(
         TopLevelDestination.Shopping,
         when (shoppingCount) {
@@ -84,12 +99,18 @@ class HomeViewModel @Inject constructor(
         todoSummary(leftToday, day.availableMinutes?.let { day.leftMinutes })
     }
 
+    /** The Calendar tile: what's still to do in the calendar's Upcoming week (HOME-6). */
+    private val calendarTile = combine(todoRepository.todos, todoRepository.occurrences, today.date) { todos, occurrences, date ->
+        val items = calendarItems(todos, occurrences, calendarRange(date), date, today.zone)
+        calendarSummary(upcomingCount(upcomingDays(items, date)))
+    }
+
     val uiState: StateFlow<HomeUiState> =
-        combine(tracker.status, shoppingRepository.activeCount, todoTile) { status, count, todo ->
+        combine(tracker.status, shoppingRepository.activeCount, todoTile, calendarTile) { status, count, todo, calendar ->
             HomeUiState(
                 greeting = greetingFor(LocalTime.now()),
                 syncStatus = status,
-                tiles = dashboardTiles(count, todo),
+                tiles = dashboardTiles(count, todo, calendar),
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
 }

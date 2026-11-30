@@ -43,6 +43,9 @@ class PlanRepository @Inject constructor(
     /** Plan blocks on the Monday-to-Sunday week starting [monday]. */
     fun week(monday: LocalDate): Flow<List<PlannedBlockEntity>> = dao.observeRange(monday, monday.plusDays(6))
 
+    /** Plan blocks on days from [from] to [to], inclusive: the calendar's two months (HOME-6). */
+    fun range(from: LocalDate, to: LocalDate): Flow<List<PlannedBlockEntity>> = dao.observeRange(from, to)
+
     /** Every live plan block. */
     val planned: Flow<List<PlannedBlockEntity>> = dao.observePlanned()
 
