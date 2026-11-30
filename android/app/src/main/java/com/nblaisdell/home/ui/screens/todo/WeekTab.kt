@@ -125,6 +125,8 @@ data class WeekActions(
     val onApplyTemplate: () -> Unit = {},
     /** Save this week as the typical week. */
     val onSaveTemplate: () -> Unit = {},
+    /** Open the review of the week starting on this Monday (HOME-81). */
+    val onOpenReview: (LocalDate) -> Unit = {},
 )
 
 private val HOUR_HEIGHT = 48.dp
@@ -348,12 +350,20 @@ private fun defaultStart(grid: WeekGrid, item: TrayItem, today: LocalDate): Int 
  * (HOME-79). Saving over an existing typical week asks first.
  */
 @Composable
-private fun WeekMenu(hasTemplate: Boolean, weekHasBlocks: Boolean, actions: WeekActions) {
+private fun WeekMenu(hasTemplate: Boolean, weekHasBlocks: Boolean, onReviewLastWeek: () -> Unit, actions: WeekActions) {
     var open by remember { mutableStateOf(false) }
     var confirmingSave by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "Week options") }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(
+                text = { Text("Review last week") },
+                onClick = {
+                    open = false
+                    onReviewLastWeek()
+                },
+            )
+            HorizontalDivider()
             DropdownMenuItem(
                 text = { Text("Copy last week") },
                 onClick = {
@@ -422,7 +432,12 @@ private fun WeekHeader(
                 TextButton(onClick = { actions.onSelectWeek(today) }) { Text("This week") }
             }
             Spacer(Modifier.weight(1f))
-            WeekMenu(hasTemplate = hasTemplate, weekHasBlocks = grid.days.any { it.blocks.isNotEmpty() }, actions = actions)
+            WeekMenu(
+                hasTemplate = hasTemplate,
+                weekHasBlocks = grid.days.any { it.blocks.isNotEmpty() },
+                onReviewLastWeek = { actions.onOpenReview(weekStart.minusWeeks(1)) },
+                actions = actions,
+            )
             IconButton(onClick = onToggle) {
                 Icon(
                     if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,

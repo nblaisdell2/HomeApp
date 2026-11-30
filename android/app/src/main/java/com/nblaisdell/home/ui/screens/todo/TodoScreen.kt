@@ -78,7 +78,12 @@ import com.nblaisdell.home.ui.components.SyncStatusIndicator
 import com.nblaisdell.home.ui.theme.HomeTheme
 
 @Composable
-fun TodoScreen(onOpenHours: () -> Unit = {}, onOpenAlarms: () -> Unit = {}, viewModel: TodoViewModel = hiltViewModel()) {
+fun TodoScreen(
+    onOpenHours: () -> Unit = {},
+    onOpenAlarms: () -> Unit = {},
+    onOpenReview: (java.time.LocalDate) -> Unit = {},
+    viewModel: TodoViewModel = hiltViewModel(),
+) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     TodoContent(
         state,
@@ -104,6 +109,7 @@ fun TodoScreen(onOpenHours: () -> Unit = {}, onOpenAlarms: () -> Unit = {}, view
                 onPlace = viewModel::placeBlock,
                 onUpdate = viewModel::updateBlock,
                 onOpenHours = onOpenHours,
+                onOpenReview = onOpenReview,
             ),
             onRemoveBlock = viewModel::removeBlock,
             onRestoreBlock = viewModel::restoreBlock,

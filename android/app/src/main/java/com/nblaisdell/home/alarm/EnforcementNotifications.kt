@@ -197,7 +197,7 @@ object EnforcementNotifications {
         NotificationManagerCompat.from(context).cancel(BLOCK_TAG, blockId.hashCode())
     }
 
-    /** "Plan your week" (HOME-36); tapping it opens the Week tab on the week to plan. */
+    /** "Plan your week" (HOME-36); tapping it opens last week's review (HOME-81), then planning. */
     fun postPlanReminder(context: Context, monday: LocalDate) {
         ensurePlanningChannel(context)
         val end = monday.plusDays(6)
@@ -209,7 +209,7 @@ object EnforcementNotifications {
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
-            .setContentIntent(openApp(context, AppLink.Week(monday), "plan/$monday"))
+            .setContentIntent(openApp(context, AppLink.Review(monday), "plan/$monday"))
             .build()
         notify(context, PLAN_TAG, PLAN_ID, notification)
     }

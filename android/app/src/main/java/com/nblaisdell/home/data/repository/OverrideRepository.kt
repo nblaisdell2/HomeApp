@@ -32,6 +32,9 @@ class OverrideRepository @Inject constructor(
             overrides.map { OverrideLogEntry(it, titles[it.todoId]) }
         }
 
+    /** Overrides that happened from [fromMillis] until [toMillis], oldest first (for the weekly review, HOME-81). */
+    fun between(fromMillis: Long, toMillis: Long): Flow<List<EnforcementOverrideEntity>> = dao.observeBetween(fromMillis, toMillis)
+
     /** Logs an override of [instance]'s [kind] and releases the occurrence. */
     suspend fun record(instance: TodoInstance, kind: OverrideKind, reason: String) {
         val now = today.millis()

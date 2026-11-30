@@ -85,6 +85,7 @@ class TodoViewModel @Inject constructor(
                         selectWeek(link.date)
                         selectTab(TodoTab.WEEK)
                     }
+                    is AppLink.Review -> Unit // the nav host opens the review screen
                 }
                 appLinks.todo.value = null
             }

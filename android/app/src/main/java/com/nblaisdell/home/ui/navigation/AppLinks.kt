@@ -8,18 +8,21 @@ import java.time.LocalDate
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** A place in the app a notification can open (HOME-36, HOME-80). */
+/** A place in the app a notification can open (HOME-36, HOME-80, HOME-81). */
 sealed interface AppLink {
     /** The To-Do list, where an occurrence is checked off. */
     data object TodoList : AppLink
 
     /** The Week tab, on the week containing [date]. */
     data class Week(val date: LocalDate) : AppLink
+
+    /** The review of the week before [weekToPlan], leading into planning it. */
+    data class Review(val weekToPlan: LocalDate) : AppLink
 }
 
 /**
  * Hands a link from an intent to the screens. Two separate requests, each consumed by whoever
- * acts on it: the nav host switches to the To-Do tab, and the To-Do screen picks its tab and week
+ * acts on it: the nav host goes to the right screen, and the To-Do screen picks its tab and week
  * (it may not exist yet when the link arrives).
  */
 @Singleton
@@ -28,7 +31,7 @@ class AppLinks @Inject constructor() {
     val todo = MutableStateFlow<AppLink?>(null)
 
     fun open(link: AppLink) {
-        todo.value = link
+        if (link !is AppLink.Review) todo.value = link
         navigation.value = link
     }
 
@@ -44,6 +47,7 @@ class AppLinks @Inject constructor() {
                     when (link) {
                         AppLink.TodoList -> putExtra(EXTRA_LINK, "todo")
                         is AppLink.Week -> putExtra(EXTRA_LINK, "week").putExtra(EXTRA_DATE, link.date.toString())
+                        is AppLink.Review -> putExtra(EXTRA_LINK, "review").putExtra(EXTRA_DATE, link.weekToPlan.toString())
                     }
                 }
 
@@ -56,6 +60,7 @@ class AppLinks @Inject constructor() {
             return when (kind) {
                 "todo" -> AppLink.TodoList
                 "week" -> date?.let(AppLink::Week)
+                "review" -> date?.let(AppLink::Review)
                 else -> null
             }
         }

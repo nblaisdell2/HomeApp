@@ -518,6 +518,8 @@ class TodoSyncTest {
         private val rows = MutableStateFlow<Map<String, EnforcementOverrideEntity>>(emptyMap())
         override fun observeRecent(limit: Int): Flow<List<EnforcementOverrideEntity>> =
             rows.map { r -> r.values.filter { !it.deleted }.sortedByDescending { it.overriddenAt }.take(limit) }
+        override fun observeBetween(fromMillis: Long, toMillis: Long): Flow<List<EnforcementOverrideEntity>> =
+            rows.map { r -> r.values.filter { !it.deleted && it.overriddenAt >= fromMillis && it.overriddenAt < toMillis } }
         override suspend fun getById(id: String) = rows.value[id]
         override suspend fun getPending() = rows.value.values.filter { it.pendingSync }
         override suspend fun upsert(override: EnforcementOverrideEntity) {
