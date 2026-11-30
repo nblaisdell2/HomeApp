@@ -15,8 +15,9 @@ import java.time.temporal.ChronoUnit
  * - A recurring to-do's block follows its occurrence: last week's Tuesday occurrence becomes this
  *   week's, and is only copied if the rule schedules it. A template block (no occurrence) places
  *   the occurrence on its weekday, if there is one.
- * - A one-off is copied while it's still open (a missed block carries forward); done, skipped
- *   and deleted to-dos aren't.
+ * - A one-off still open from last week moves forward: its block itself moves to this week
+ *   rather than being copied, so it isn't left behind as missed. Done, skipped and deleted
+ *   to-dos stay where they are. A template places a one-off with a new block.
  * - An occurrence that already has a block in the target week isn't copied again, so running it
  *   twice, or after planning by hand, doesn't double up. A one-off split over several blocks
  *   copies all of them.
@@ -24,8 +25,14 @@ import java.time.temporal.ChronoUnit
  *   time and length of that to-do's most recent block.
  */
 
-/** A block to create. */
-data class BlockDraft(val instance: TodoInstance, val date: LocalDate, val startMinute: Int, val minutes: Int)
+/** A block to create, or with [moves] set, an existing block to move to [date] and [startMinute]. */
+data class BlockDraft(
+    val instance: TodoInstance,
+    val date: LocalDate,
+    val startMinute: Int,
+    val minutes: Int,
+    val moves: PlannedBlockEntity? = null,
+)
 
 /**
  * The blocks to create in [week] (Monday to Sunday) from [source]: last week's plan blocks, or
@@ -75,7 +82,9 @@ fun copyWeek(
         if (date < today || date !in monday..sunday) continue
         val target = instance(todo, if (todo.recurrence == null) null else occurrenceDate) ?: continue
         if (target.key() in placed) continue
-        drafts += BlockDraft(target, date, block.startMinute, block.minutes)
+        // A one-off's own block from last week moves forward; a recurring one is a new occurrence.
+        val moves = block.takeIf { !it.template && !target.recurring }
+        drafts += BlockDraft(target, date, block.startMinute, block.minutes, moves)
     }
 
     // Usual slots: recurring occurrences this week that are still unplaced.

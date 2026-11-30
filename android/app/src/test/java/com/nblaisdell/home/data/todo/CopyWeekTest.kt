@@ -85,6 +85,26 @@ class CopyWeekTest {
     }
 
     @Test
+    fun `an open one-off's blocks move forward, split ones included, while recurring blocks are copied`() {
+        val source = listOf(
+            block("taxes", "2026-11-23", 1140, 90, occurrence = null),
+            block("taxes", "2026-11-24", 1140, 90, occurrence = null),
+            block("read", "2026-11-24", 600, 30),
+        )
+        val drafts = copy(source, listOf(oneOff("taxes"), daily("read")))
+        val taxes = drafts.filter { it.instance.todo.id == "taxes" }
+        assertEquals(source.take(2), taxes.map { it.moves })
+        assertEquals(listOf(d("2026-11-30"), d("2026-12-01")), taxes.map { it.date })
+        assertTrue(drafts.filter { it.instance.todo.id == "read" }.all { it.moves == null })
+    }
+
+    @Test
+    fun `a template places a one-off with a new block, not by moving one`() {
+        val drafts = copyWeek(listOf(templateBlock("taxes", 6, 600, 120)), week, sunday, listOf(oneOff("taxes")), emptyList(), emptyList())
+        assertEquals(null, drafts.single().moves)
+    }
+
+    @Test
     fun `an open one-off carries forward, split blocks included, but done, skipped or deleted ones don't`() {
         val source = listOf(
             block("taxes", "2026-11-23", 1140, 90, occurrence = null),
