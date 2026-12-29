@@ -88,6 +88,7 @@ class TodoSyncTest {
         enforceEnd = LocalTime.of(9, 0),
         steps = listOf(TodoStep(stepA, "Brush teeth"), TodoStep(stepB, "Make bed")),
         weeklyTargetMinutes = 210,
+        jiraIssueId = "12630",
         modifiedAt = 1_000,
         pendingSync = true,
     ).withRecurrence(Recurrence(Frequency.WEEKLY, weekdays = Recurrence.WEEKDAYS, startsOn = LocalDate.of(2026, 11, 30)))
@@ -350,7 +351,7 @@ class TodoSyncTest {
             val (applied, row) = write(todos, id.toString(), u.modifiedAt, { it.modifiedAt }) { v ->
                 Todo(id, u.title, u.type, u.enforcement, u.steps, u.modifiedAt, u.deleted ?: false, v, notes = u.notes,
                     dueDate = u.dueDate, dueTime = u.dueTime, estimateMinutes = u.estimateMinutes, enforceStart = u.enforceStart,
-                    enforceEnd = u.enforceEnd, dismissDelaySeconds = u.dismissDelaySeconds, recurrence = u.recurrence,
+                    enforceEnd = u.enforceEnd, dismissDelaySeconds = u.dismissDelaySeconds, jiraIssueId = u.jiraIssueId, recurrence = u.recurrence,
                     weeklyTargetMinutes = u.weeklyTargetMinutes)
             }
             return Response.success(TodoUpsertResult(applied, row))

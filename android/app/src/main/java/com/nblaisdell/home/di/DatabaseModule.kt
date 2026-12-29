@@ -3,12 +3,15 @@ package com.nblaisdell.home.di
 import android.content.Context
 import androidx.room.Room
 import com.nblaisdell.home.data.local.HomeDatabase
+import com.nblaisdell.home.data.local.JiraChoiceDao
+import com.nblaisdell.home.data.local.JiraDao
 import com.nblaisdell.home.data.local.MIGRATION_1_2
 import com.nblaisdell.home.data.local.MIGRATION_2_3
 import com.nblaisdell.home.data.local.MIGRATION_3_4
 import com.nblaisdell.home.data.local.MIGRATION_4_5
 import com.nblaisdell.home.data.local.MIGRATION_5_6
 import com.nblaisdell.home.data.local.MIGRATION_6_7
+import com.nblaisdell.home.data.local.MIGRATION_7_8
 import com.nblaisdell.home.data.local.PlannedBlockDao
 import com.nblaisdell.home.data.local.RoomTransactionRunner
 import com.nblaisdell.home.data.local.ShoppingItemDao
@@ -36,7 +39,9 @@ object DatabaseModule {
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): HomeDatabase =
         Room.databaseBuilder(context, HomeDatabase::class.java, HomeDatabase.NAME)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+            .addMigrations(
+                MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
+            )
             .build()
 
     @Provides
@@ -65,6 +70,12 @@ object DatabaseModule {
 
     @Provides
     fun providePlannedBlockDao(db: HomeDatabase): PlannedBlockDao = db.plannedBlockDao()
+
+    @Provides
+    fun provideJiraDao(db: HomeDatabase): JiraDao = db.jiraDao()
+
+    @Provides
+    fun provideJiraChoiceDao(db: HomeDatabase): JiraChoiceDao = db.jiraChoiceDao()
 }
 
 @Module

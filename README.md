@@ -151,6 +151,29 @@ cd ..
 .\scripts\set-device-key.ps1 -Release -Key home_...
 ```
 
+## Jira (optional)
+
+The API can read projects and issues from one Jira Cloud site. It never changes anything in Jira,
+and the token stays on the server. Settings → Jira in the app shows whether it's working.
+
+1. Create a token at <https://id.atlassian.com/manage-profile/security/api-tokens> with **Create API
+   token with scopes**: choose Jira and the scope `read:jira-work`. A token without scopes doesn't
+   work here.
+2. Set three variables: in `api/.env` for local development, and on the Railway `api` service.
+
+| Variable | Value |
+|---|---|
+| `JIRA_SITE` | e.g. `example.atlassian.net` |
+| `JIRA_EMAIL` | The Atlassian account the token belongs to |
+| `JIRA_API_TOKEN` | The token |
+
+Tokens last at most a year. When one expires, the app keeps showing the last data and Settings says
+Jira rejected the token: create a new one and replace `JIRA_API_TOKEN`. Without these variables
+everything else works, and Jira shows as not connected.
+
+Jira is read every 15 minutes, on **Refresh now**, and when a project is switched on or off. Issues
+are read only for active projects, plus any issue a to-do links to.
+
 ## Changing the API
 
 1. Edit the route or schema in `api/src`, then run `npm test`.

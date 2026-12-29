@@ -7,6 +7,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.nblaisdell.home.BuildConfig
 import com.nblaisdell.home.data.remote.AuthInterceptor
 import com.nblaisdell.home.data.remote.generated.api.HealthApi
+import com.nblaisdell.home.data.remote.generated.api.JiraApi
 import com.nblaisdell.home.data.remote.generated.api.ShoppingApi
 import com.nblaisdell.home.data.remote.generated.api.TodosApi
 import com.nblaisdell.home.data.remote.generated.infrastructure.Serializer
@@ -91,6 +92,10 @@ object NetworkModule {
     @Provides
     @Singleton
     fun provideTodosApi(retrofit: Retrofit): TodosApi = retrofit.create(TodosApi::class.java)
+
+    @Provides
+    @Singleton
+    fun provideJiraApi(retrofit: Retrofit): JiraApi = retrofit.create(JiraApi::class.java)
 
     @Provides
     @Singleton

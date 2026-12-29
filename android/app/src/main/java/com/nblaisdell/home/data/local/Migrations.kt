@@ -150,6 +150,39 @@ val MIGRATION_6_7 = object : Migration(6, 7) {
     }
 }
 
+/**
+ * v7 → v8 (HOME-90): Jira projects, issues, choices and status, and a to-do's link to its Jira
+ * issue. New tables, so nothing to transform; their cursors start at 0 and the first sync pulls
+ * everything. DDL from schemas/8.json.
+ */
+val MIGRATION_7_8 = object : Migration(7, 8) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `todos` ADD COLUMN `jira_issue_id` TEXT")
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `jira_projects` (`id` TEXT NOT NULL, `key` TEXT NOT NULL, `name` TEXT NOT NULL, " +
+                "`url` TEXT NOT NULL, `deleted` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `jira_issues` (`id` TEXT NOT NULL, `project_id` TEXT NOT NULL, `key` TEXT NOT NULL, " +
+                "`title` TEXT NOT NULL, `type` TEXT NOT NULL, `hierarchy_level` INTEGER NOT NULL, `status` TEXT NOT NULL, " +
+                "`status_category` TEXT NOT NULL, `parent_id` TEXT, `rank` TEXT, `url` TEXT NOT NULL, " +
+                "`deleted` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_jira_issues_project_id` ON `jira_issues` (`project_id`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_jira_issues_parent_id` ON `jira_issues` (`parent_id`)")
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `jira_choices` (`id` TEXT NOT NULL, `kind` TEXT NOT NULL, `jira_id` TEXT NOT NULL, " +
+                "`modified_at` INTEGER NOT NULL, `deleted` INTEGER NOT NULL, `server_version` INTEGER, " +
+                "`pending_sync` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_jira_choices_pending_sync` ON `jira_choices` (`pending_sync`)")
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `jira_status` (`id` INTEGER NOT NULL, `connected` INTEGER NOT NULL, " +
+                "`last_success_at` INTEGER, `problem` TEXT, PRIMARY KEY(`id`))",
+        )
+    }
+}
+
 private val TODO_SCHEMA_V3 = listOf(
     "CREATE TABLE IF NOT EXISTS `todos` (`id` TEXT NOT NULL, `title` TEXT NOT NULL, `type` TEXT NOT NULL, `notes` TEXT, `due_date` TEXT, `due_time` TEXT, `estimate_minutes` INTEGER, `enforcement` TEXT NOT NULL, `enforce_start` TEXT, `enforce_end` TEXT, `rec_freq` TEXT, `rec_interval` INTEGER, `rec_weekdays` INTEGER, `rec_month_day` INTEGER, `rec_starts_on` TEXT, `rec_ends_on` TEXT, `rec_carry_over` INTEGER NOT NULL, `weekly_target_minutes` INTEGER, `steps` TEXT NOT NULL, `modified_at` INTEGER NOT NULL, `deleted` INTEGER NOT NULL, `server_version` INTEGER, `pending_sync` INTEGER NOT NULL, PRIMARY KEY(`id`))",
     "CREATE INDEX IF NOT EXISTS `index_todos_pending_sync` ON `todos` (`pending_sync`)",

@@ -29,17 +29,44 @@ internal data class Uploaded<R>(val applied: Boolean, val row: R)
 internal data class ChangePage<R>(val rows: List<R>, val cursor: Long, val hasMore: Boolean)
 
 /**
- * The push/pull loop shared by every synced table. Subclasses only map rows to and from the
- * API; the rules live here once:
- * - an accepted upload is marked synced only if the row wasn't edited again meanwhile;
- * - a rejected upload adopts the server's winning row, under the same condition;
- * - each pulled page is merged and its cursor saved in one transaction.
+ * The pull loop shared by every table with a server cursor: each page is stored and its cursor
+ * saved in one transaction. On its own it syncs a table the server owns and devices never edit.
  */
-internal abstract class CursorSync<L, R>(
+internal abstract class CursorPull<R>(
     private val syncStateDao: SyncStateDao,
-    private val transaction: TransactionRunner,
+    protected val transaction: TransactionRunner,
     private val cursorKey: String,
 ) : EntitySync {
+    protected abstract suspend fun store(server: R)
+    protected abstract suspend fun fetch(since: Long): ChangePage<R>
+
+    override suspend fun push() = Unit
+
+    override suspend fun pull() {
+        var cursor = syncStateDao.get(cursorKey)?.toLongOrNull() ?: 0L
+        do {
+            val page = fetch(cursor)
+            transaction {
+                for (server in page.rows) store(server)
+                syncStateDao.put(SyncStateEntity(cursorKey, page.cursor.toString()))
+            }
+            cursor = page.cursor
+        } while (page.hasMore)
+    }
+}
+
+/**
+ * The push/pull loop shared by every table devices edit. Subclasses only map rows to and from
+ * the API; the rules live here once:
+ * - an accepted upload is marked synced only if the row wasn't edited again meanwhile;
+ * - a rejected upload adopts the server's winning row, under the same condition;
+ * - pulled rows are merged with local edits (see [CursorPull] for the paging).
+ */
+internal abstract class CursorSync<L, R>(
+    syncStateDao: SyncStateDao,
+    transaction: TransactionRunner,
+    cursorKey: String,
+) : CursorPull<R>(syncStateDao, transaction, cursorKey) {
     protected abstract suspend fun pending(): List<L>
     protected abstract fun L.key(): String
     protected abstract fun L.modified(): Long
@@ -49,7 +76,8 @@ internal abstract class CursorSync<L, R>(
     protected abstract suspend fun adopt(server: R)
     protected abstract suspend fun merge(local: L?, server: R)
     protected abstract fun R.serverKey(): String
-    protected abstract suspend fun fetch(since: Long): ChangePage<R>
+
+    override suspend fun store(server: R) = merge(getLocal(server.serverKey()), server)
 
     override suspend fun push() {
         for (row in pending()) {
@@ -63,18 +91,6 @@ internal abstract class CursorSync<L, R>(
                 }
             }
         }
-    }
-
-    override suspend fun pull() {
-        var cursor = syncStateDao.get(cursorKey)?.toLongOrNull() ?: 0L
-        do {
-            val page = fetch(cursor)
-            transaction {
-                for (server in page.rows) merge(getLocal(server.serverKey()), server)
-                syncStateDao.put(SyncStateEntity(cursorKey, page.cursor.toString()))
-            }
-            cursor = page.cursor
-        } while (page.hasMore)
     }
 }
 

@@ -528,6 +528,11 @@
             "maxItems": 50,
             "description": "Checklist; checked state is per occurrence"
           },
+          "jiraIssueId": {
+            "type": "string",
+            "pattern": "^[0-9]{1,20}$",
+            "description": "Id of the Jira issue it was made from (see JiraIssue)"
+          },
           "modifiedAt": {
             "type": "string",
             "format": "date-time",
@@ -617,6 +622,11 @@
             },
             "maxItems": 50,
             "description": "Checklist; checked state is per occurrence"
+          },
+          "jiraIssueId": {
+            "type": "string",
+            "pattern": "^[0-9]{1,20}$",
+            "description": "Id of the Jira issue it was made from (see JiraIssue)"
           },
           "modifiedAt": {
             "type": "string",
@@ -1428,6 +1438,326 @@
           "hasMore": {
             "type": "boolean",
             "description": "True when more changes are available past cursor"
+          }
+        }
+      },
+      "JiraStatusCategory": {
+        "type": "string",
+        "enum": [
+          "todo",
+          "in_progress",
+          "done"
+        ],
+        "description": "Which of Jira's three groups a status belongs to; done means the issue is closed"
+      },
+      "JiraChoiceKind": {
+        "type": "string",
+        "enum": [
+          "project",
+          "epic"
+        ],
+        "description": "What was chosen"
+      },
+      "JiraProblem": {
+        "type": "string",
+        "enum": [
+          "auth",
+          "unreachable",
+          "rate_limited",
+          "unexpected"
+        ],
+        "description": "Why the last refresh failed. auth: the token is wrong, expired or lacks access; unreachable: Jira is down or timed out; rate_limited: too many requests; unexpected: anything else (see the server log)"
+      },
+      "JiraProject": {
+        "type": "object",
+        "required": [
+          "id",
+          "key",
+          "name",
+          "url",
+          "deleted",
+          "version"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[0-9]{1,20}$",
+            "description": "Jira's numeric project id"
+          },
+          "key": {
+            "type": "string",
+            "description": "e.g. HOME"
+          },
+          "name": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string",
+            "description": "Opens the project in Jira"
+          },
+          "deleted": {
+            "type": "boolean",
+            "description": "Tombstone: true once the project is gone from Jira"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Server change sequence number; increases on every accepted write"
+          }
+        }
+      },
+      "JiraProjectChanges": {
+        "type": "object",
+        "required": [
+          "projects",
+          "cursor",
+          "hasMore"
+        ],
+        "properties": {
+          "projects": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JiraProject"
+            }
+          },
+          "cursor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Pass as `since` on the next call to get only newer changes"
+          },
+          "hasMore": {
+            "type": "boolean",
+            "description": "True when more changes are available past cursor"
+          }
+        }
+      },
+      "JiraIssue": {
+        "type": "object",
+        "required": [
+          "id",
+          "projectId",
+          "key",
+          "title",
+          "type",
+          "hierarchyLevel",
+          "status",
+          "statusCategory",
+          "url",
+          "deleted",
+          "version"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[0-9]{1,20}$",
+            "description": "Jira's numeric issue id; stays the same when the issue moves to another project"
+          },
+          "projectId": {
+            "type": "string",
+            "pattern": "^[0-9]{1,20}$",
+            "description": "The project it is in"
+          },
+          "key": {
+            "type": "string",
+            "description": "e.g. HOME-90"
+          },
+          "title": {
+            "type": "string",
+            "description": "Up to 255 characters"
+          },
+          "type": {
+            "type": "string",
+            "description": "Jira's name for the issue type, e.g. Story"
+          },
+          "hierarchyLevel": {
+            "type": "integer",
+            "description": "1 = epic, 0 = story, task or bug, -1 = subtask"
+          },
+          "status": {
+            "type": "string",
+            "description": "Jira's name for the status, e.g. In Review"
+          },
+          "statusCategory": {
+            "$ref": "#/components/schemas/JiraStatusCategory"
+          },
+          "parentId": {
+            "type": "string",
+            "pattern": "^[0-9]{1,20}$",
+            "description": "Its epic's id, or a subtask's parent story"
+          },
+          "rank": {
+            "type": "string",
+            "description": "Backlog position: sort by this text, byte by byte"
+          },
+          "url": {
+            "type": "string",
+            "description": "Opens the issue in Jira"
+          },
+          "deleted": {
+            "type": "boolean",
+            "description": "Tombstone: true once it was deleted, or its project is no longer active and no to-do links to it"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Server change sequence number; increases on every accepted write"
+          }
+        }
+      },
+      "JiraIssueChanges": {
+        "type": "object",
+        "required": [
+          "issues",
+          "cursor",
+          "hasMore"
+        ],
+        "properties": {
+          "issues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JiraIssue"
+            }
+          },
+          "cursor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Pass as `since` on the next call to get only newer changes"
+          },
+          "hasMore": {
+            "type": "boolean",
+            "description": "True when more changes are available past cursor"
+          }
+        }
+      },
+      "JiraChoice": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "jiraId",
+          "modifiedAt",
+          "deleted",
+          "version"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Derived on the device from kind and jiraId"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/JiraChoiceKind"
+          },
+          "jiraId": {
+            "type": "string",
+            "pattern": "^[0-9]{1,20}$",
+            "description": "The chosen project or epic"
+          },
+          "modifiedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the choice was last changed on a device; used for last-write-wins"
+          },
+          "deleted": {
+            "type": "boolean",
+            "description": "True once it is switched off"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Server change sequence number; increases on every accepted write"
+          }
+        }
+      },
+      "JiraChoiceUpsert": {
+        "type": "object",
+        "required": [
+          "kind",
+          "jiraId",
+          "modifiedAt"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/JiraChoiceKind"
+          },
+          "jiraId": {
+            "type": "string",
+            "pattern": "^[0-9]{1,20}$",
+            "description": "The chosen project or epic"
+          },
+          "modifiedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "deleted": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
+      "JiraChoiceUpsertResult": {
+        "type": "object",
+        "required": [
+          "applied",
+          "choice"
+        ],
+        "properties": {
+          "applied": {
+            "type": "boolean",
+            "description": "False when the server already had a newer edit; the payload is then the winning version"
+          },
+          "choice": {
+            "$ref": "#/components/schemas/JiraChoice"
+          }
+        }
+      },
+      "JiraChoiceChanges": {
+        "type": "object",
+        "required": [
+          "choices",
+          "cursor",
+          "hasMore"
+        ],
+        "properties": {
+          "choices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JiraChoice"
+            }
+          },
+          "cursor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Pass as `since` on the next call to get only newer changes"
+          },
+          "hasMore": {
+            "type": "boolean",
+            "description": "True when more changes are available past cursor"
+          }
+        }
+      },
+      "JiraStatus": {
+        "type": "object",
+        "required": [
+          "connected"
+        ],
+        "properties": {
+          "connected": {
+            "type": "boolean",
+            "description": "False when the server has no Jira site, email and token set"
+          },
+          "lastAttemptAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When Jira was last asked"
+          },
+          "lastSuccessAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "How current the Jira data is"
+          },
+          "problem": {
+            "$ref": "#/components/schemas/JiraProblem"
           }
         }
       }
@@ -2527,6 +2857,329 @@
         }
       }
     },
+    "/v1/jira/projects": {
+      "get": {
+        "operationId": "listJiraProjectChanges",
+        "summary": "Jira projects changed since a cursor (use since=0 for everything)",
+        "tags": [
+          "jira"
+        ],
+        "description": "Every project the server can see in Jira, active or not, including tombstones.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0,
+              "default": 0
+            },
+            "in": "query",
+            "name": "since",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "default": 500
+            },
+            "in": "query",
+            "name": "limit",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JiraProjectChanges"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/jira/issues": {
+      "get": {
+        "operationId": "listJiraIssueChanges",
+        "summary": "Jira issues changed since a cursor (use since=0 for everything)",
+        "tags": [
+          "jira"
+        ],
+        "description": "Issues of active projects in any status, plus issues a to-do links to, including tombstones. Keep calling with the returned cursor while hasMore is true.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0,
+              "default": 0
+            },
+            "in": "query",
+            "name": "since",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "default": 500
+            },
+            "in": "query",
+            "name": "limit",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JiraIssueChanges"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/jira/choices": {
+      "get": {
+        "operationId": "listJiraChoiceChanges",
+        "summary": "Active projects and working epics changed since a cursor (use since=0 for everything)",
+        "tags": [
+          "jira"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0,
+              "default": 0
+            },
+            "in": "query",
+            "name": "since",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "default": 500
+            },
+            "in": "query",
+            "name": "limit",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JiraChoiceChanges"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/jira/choices/{id}": {
+      "put": {
+        "operationId": "upsertJiraChoice",
+        "summary": "Choose a project or epic, or switch it off (deleted=true); last write wins",
+        "tags": [
+          "jira"
+        ],
+        "description": "Changing a project also refreshes from Jira, without waiting for it to finish.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JiraChoiceUpsert"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JiraChoiceUpsertResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/jira/status": {
+      "get": {
+        "operationId": "getJiraStatus",
+        "summary": "Whether Jira is connected, how current its data is, and why it stopped updating",
+        "tags": [
+          "jira"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JiraStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/jira/refresh": {
+      "post": {
+        "operationId": "refreshJira",
+        "summary": "Refresh from Jira now and return the resulting status",
+        "tags": [
+          "jira"
+        ],
+        "description": "Waits up to 20 seconds. A slower refresh carries on, and a change event follows when it ends.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JiraStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/events": {
       "get": {
         "operationId": "streamEvents",
@@ -2572,6 +3225,10 @@
     {
       "name": "shopping",
       "description": "Shopping list items and stores"
+    },
+    {
+      "name": "jira",
+      "description": "Jira projects and issues, read by the server"
     },
     {
       "name": "events",

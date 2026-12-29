@@ -2,6 +2,8 @@ package com.nblaisdell.home.data.sync
 
 import com.nblaisdell.home.data.local.EnforcementPauseDao
 import com.nblaisdell.home.data.local.EnforcementOverrideDao
+import com.nblaisdell.home.data.local.JiraChoiceDao
+import com.nblaisdell.home.data.local.JiraDao
 import com.nblaisdell.home.data.local.PlannedBlockDao
 import com.nblaisdell.home.data.local.ShoppingItemDao
 import com.nblaisdell.home.data.local.StoreDao
@@ -11,6 +13,7 @@ import com.nblaisdell.home.data.local.TodoDao
 import com.nblaisdell.home.data.local.TodoOccurrenceDao
 import com.nblaisdell.home.data.local.TransactionRunner
 import com.nblaisdell.home.data.remote.ApiException
+import com.nblaisdell.home.data.remote.generated.api.JiraApi
 import com.nblaisdell.home.data.remote.generated.api.ShoppingApi
 import com.nblaisdell.home.data.remote.generated.api.TodosApi
 import java.io.IOException
@@ -32,6 +35,7 @@ sealed interface SyncResult {
  * Tables are pushed in [syncs] order (stores before the items that point at them, to-dos before
  * their occurrences), and all
  * pushes happen before any pull, so a pull never overwrites an edit that was about to upload.
+ * Jira comes last, so trouble there never holds up the other tables.
  * After pulling, stores with the same name are merged ([StoreMerger]).
  */
 class SyncEngine internal constructor(
@@ -43,6 +47,7 @@ class SyncEngine internal constructor(
     constructor(
         api: ShoppingApi,
         todosApi: TodosApi,
+        jiraApi: JiraApi,
         storeDao: StoreDao,
         itemDao: ShoppingItemDao,
         todoDao: TodoDao,
@@ -51,6 +56,8 @@ class SyncEngine internal constructor(
         overrideDao: EnforcementOverrideDao,
         pauseDao: EnforcementPauseDao,
         blockDao: PlannedBlockDao,
+        jiraDao: JiraDao,
+        jiraChoiceDao: JiraChoiceDao,
         syncStateDao: SyncStateDao,
         transaction: TransactionRunner,
     ) : this(
@@ -63,6 +70,10 @@ class SyncEngine internal constructor(
             EnforcementOverrideSync(todosApi, overrideDao, syncStateDao, transaction),
             EnforcementPauseSync(todosApi, pauseDao, syncStateDao, transaction),
             PlannedBlockSync(todosApi, blockDao, syncStateDao, transaction),
+            JiraChoiceSync(jiraApi, jiraChoiceDao, syncStateDao, transaction),
+            JiraProjectSync(jiraApi, jiraDao, syncStateDao, transaction),
+            JiraIssueSync(jiraApi, jiraDao, syncStateDao, transaction),
+            JiraStatusSync(jiraApi, jiraDao),
         ),
         StoreMerger(storeDao, itemDao, transaction),
     )
