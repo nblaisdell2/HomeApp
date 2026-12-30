@@ -166,6 +166,7 @@ fun AlarmsContent(state: AlarmsUiState, onBack: () -> Unit, actions: AlarmsActio
     if (editing != null) {
         TodoSheet(
             initial = editing.toDraft(),
+            jiraIssueId = editing.jiraIssueId,
             onDismiss = { editingId = null },
             onSave = { actions.onUpdate(editing.id, it) },
             today = state.today,

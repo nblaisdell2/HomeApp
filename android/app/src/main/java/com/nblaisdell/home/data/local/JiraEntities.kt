@@ -10,6 +10,7 @@ import androidx.room.Upsert
 import com.nblaisdell.home.data.jira.JiraChoiceKind
 import com.nblaisdell.home.data.jira.JiraProblem
 import com.nblaisdell.home.data.jira.JiraStatusCategory
+import com.nblaisdell.home.data.todo.TodoType
 import kotlinx.coroutines.flow.Flow
 import java.util.UUID
 
@@ -129,6 +130,38 @@ interface JiraDao {
             ORDER BY p.name COLLATE NOCASE, p.`key`""",
     )
     fun observeProjects(): Flow<List<JiraProjectSummary>>
+
+    /** Every issue in an active project, for the picker (HOME-92). */
+    @Query(
+        """SELECT i.* FROM jira_issues i
+             JOIN jira_choices c ON c.kind = 'PROJECT' AND c.jira_id = i.project_id AND c.deleted = 0
+            WHERE i.deleted = 0""",
+    )
+    fun observeActiveIssues(): Flow<List<JiraIssueEntity>>
+
+    /** The issues that live to-dos were made from, even ones since deleted in Jira. */
+    @Query(
+        """SELECT * FROM jira_issues
+            WHERE id IN (SELECT jira_issue_id FROM todos WHERE deleted = 0 AND jira_issue_id IS NOT NULL)""",
+    )
+    fun observeLinkedIssues(): Flow<List<JiraIssueEntity>>
+
+    @Query("SELECT * FROM jira_issues WHERE id = :id")
+    fun observeIssue(id: String): Flow<JiraIssueEntity?>
+
+    @Query("SELECT * FROM jira_issues WHERE id = :id")
+    suspend fun getIssue(id: String): JiraIssueEntity?
+
+    /** Ids of the epics I'm working on. */
+    @Query("SELECT jira_id FROM jira_choices WHERE kind = 'EPIC' AND deleted = 0")
+    fun observeWorkingEpics(): Flow<List<String>>
+
+    /** The type of the project's Jira to-do that was added or edited last, deleted ones included. */
+    @Query(
+        """SELECT t.type FROM todos t JOIN jira_issues i ON i.id = t.jira_issue_id
+            WHERE i.project_id = :projectId ORDER BY t.modified_at DESC LIMIT 1""",
+    )
+    suspend fun lastTodoType(projectId: String): TodoType?
 
     /** Null until the first sync. */
     @Query("SELECT * FROM jira_status WHERE id = 0")

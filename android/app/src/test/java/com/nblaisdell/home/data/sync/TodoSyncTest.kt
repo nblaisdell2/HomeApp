@@ -6,6 +6,7 @@ import com.nblaisdell.home.data.local.EnforcementPauseDao
 import com.nblaisdell.home.data.local.EnforcementPauseEntity
 import com.nblaisdell.home.data.local.PlannedBlockDao
 import com.nblaisdell.home.data.local.PlannedBlockEntity
+import com.nblaisdell.home.data.remote.generated.model.OccurrenceStatus as RemoteOccurrenceStatus
 import com.nblaisdell.home.data.remote.generated.model.PlannedBlock
 import com.nblaisdell.home.data.remote.generated.model.PlannedBlockChanges
 import com.nblaisdell.home.data.remote.generated.model.PlannedBlockUpsert
@@ -169,6 +170,34 @@ class TodoSyncTest {
         tablet.sync()
         phone.sync()
         assertEquals(OccurrenceStatus.OPEN, phone.occurrences.getById(id)!!.status)
+    }
+
+    @Test
+    fun `an edit made offline doesn't reopen a to-do its closed Jira issue completed (HOME-92)`() = runTest {
+        val id = TodoIds.occurrence(todoId, null)
+        val planned = TodoOccurrenceEntity(id, todoId, plannedDate = LocalDate.of(2026, 12, 30), modifiedAt = 1_000, pendingSync = true)
+        phone.occurrences.upsert(planned)
+        phone.sync()
+        server.closeIssue(id, at = 2_000)
+
+        // Not seen yet: moving it to tomorrow is an edit of the open to-do, not a reopening.
+        phone.occurrences.upsert(
+            phone.occurrences.getById(id)!!.copy(plannedDate = LocalDate.of(2026, 12, 31), modifiedAt = 3_000, pendingSync = true),
+        )
+        phone.sync()
+        val row = phone.occurrences.getById(id)!!
+        assertEquals(OccurrenceStatus.DONE, row.status)
+        assertFalse(row.pendingSync)
+
+        // The tablet has never had a row for it.
+        tablet.occurrences.upsert(planned.copy(modifiedAt = 4_000))
+        tablet.sync()
+        assertEquals(OccurrenceStatus.DONE, tablet.occurrences.getById(id)!!.status)
+
+        phone.occurrences.upsert(row.copy(status = OccurrenceStatus.OPEN, completedAt = null, modifiedAt = 5_000, pendingSync = true))
+        phone.sync()
+        tablet.sync()
+        assertEquals(OccurrenceStatus.OPEN, tablet.occurrences.getById(id)!!.status)
     }
 
     @Test
@@ -362,8 +391,23 @@ class TodoSyncTest {
             return Response.success(TodoChanges(rows, rows.lastOrNull()?.version ?: since, false))
         }
 
+        private val closeVersions = mutableMapOf<String, Long>()
+
+        /** Completes an occurrence as the API does when its to-do's Jira issue closes. */
+        fun closeIssue(id: String, at: Long) {
+            val done = occurrences.getValue(id).copy(
+                status = RemoteOccurrenceStatus.done, completedAt = formatInstant(at), modifiedAt = formatInstant(at), version = ++version,
+            )
+            occurrences[id] = done
+            closeVersions[id] = done.version
+        }
+
         override suspend fun upsertTodoOccurrence(id: UUID, todoOccurrenceUpsert: TodoOccurrenceUpsert): Response<TodoOccurrenceUpsertResult> {
             val u = todoOccurrenceUpsert
+            val current = occurrences[id.toString()]
+            if (current?.status == RemoteOccurrenceStatus.done && u.status != RemoteOccurrenceStatus.done &&
+                (closeVersions[id.toString()] ?: 0) > u.baseVersion!!
+            ) return Response.success(TodoOccurrenceUpsertResult(false, current))
             val (applied, row) = write(occurrences, id.toString(), u.modifiedAt, { it.modifiedAt }) { v ->
                 TodoOccurrence(id, u.todoId, u.status, u.checkedStepIds, u.modifiedAt, u.deleted ?: false, v,
                     occurrenceDate = u.occurrenceDate, completedAt = u.completedAt, plannedDate = u.plannedDate,
@@ -454,6 +498,7 @@ class TodoSyncTest {
         override fun observePlanned(): Flow<List<PlannedBlockEntity>> = rows.map { r -> r.values.filter { !it.deleted && !it.template } }
         override fun observeTemplate(): Flow<List<PlannedBlockEntity>> = rows.map { r -> r.values.filter { !it.deleted && it.template } }
         override suspend fun getForTodo(todoId: String) = rows.value.values.filter { !it.deleted && !it.template && it.todoId == todoId }
+        override suspend fun getAllForTodo(todoId: String) = rows.value.values.filter { !it.deleted && it.todoId == todoId }
         override suspend fun getPlannedBetween(from: LocalDate, to: LocalDate) =
             rows.value.values.filter { !it.deleted && !it.template && it.date != null && it.date in from..to }
         override suspend fun getPlanned() = rows.value.values.filter { !it.deleted && !it.template }

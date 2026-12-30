@@ -817,6 +817,12 @@
           "deleted": {
             "type": "boolean",
             "default": false
+          },
+          "baseVersion": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Version of the occurrence the device had when it made this edit; 0 if it had none. An edit made without having seen that a closed Jira issue completed the to-do does not reopen it."
           }
         }
       },

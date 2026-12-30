@@ -127,6 +127,8 @@ internal fun TodoOccurrenceEntity.toUpsert() = TodoOccurrenceUpsert(
     silencedAt = silencedAt?.let(::formatInstant),
     releasedAt = releasedAt?.let(::formatInstant),
     deleted = deleted,
+    // Which version I was looking at: how the server tells reopening a to-do from an older edit (HOME-92).
+    baseVersion = serverVersion ?: 0,
 )
 
 internal fun TodoOccurrence.toEntity() = TodoOccurrenceEntity(

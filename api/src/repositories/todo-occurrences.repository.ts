@@ -52,13 +52,33 @@ export async function listOccurrenceChangesSince(db: Db, since: number, limit: n
   return { occurrences, cursor, hasMore }
 }
 
-/** Last-write-wins upsert of one occurrence; see upsertItem. Must run inside a transaction. */
+/** One occurrence, deleted or not; null if nothing has happened to it yet. */
+export async function getOccurrence(db: Db, id: string): Promise<TodoOccurrence | null> {
+  const { rows } = await db.query<Row>(`SELECT ${COLUMNS} FROM todo_occurrences WHERE id = $1`, [id])
+  return rows[0] ? toOccurrence(rows[0]) : null
+}
+
+/**
+ * Last-write-wins upsert of one occurrence; see upsertItem. The exception: an "open" from a device
+ * that hadn't seen a closed Jira issue complete the to-do is refused, however new it is (HOME-92).
+ * Must run inside a transaction.
+ */
 export async function upsertOccurrence(
   client: PoolClient,
   id: string,
   input: TodoOccurrenceUpsert,
 ): Promise<{ applied: boolean; occurrence: TodoOccurrence }> {
   await client.query('SELECT pg_advisory_xact_lock($1)', [CHANGE_LOCK_KEY])
+
+  if (input.status !== 'done' && !input.deleted && input.baseVersion !== undefined) {
+    const completed = await client.query<Row>(
+      `SELECT ${COLUMNS} FROM todo_occurrences
+        WHERE id = $1 AND status = 'done' AND NOT deleted
+          AND EXISTS (SELECT 1 FROM todos t WHERE t.id = todo_occurrences.todo_id AND t.jira_close_version > $2)`,
+      [id, input.baseVersion],
+    )
+    if (completed.rows[0]) return { applied: false, occurrence: toOccurrence(completed.rows[0]) }
+  }
 
   const written = await client.query<Row>(
     `INSERT INTO todo_occurrences (id, todo_id, occurrence_date, status, completed_at, planned_date,

@@ -42,6 +42,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import com.nblaisdell.home.alarm.DEFAULT_DISMISS_DELAY_SECONDS
 import com.nblaisdell.home.alarm.EnforcementReadiness
+import com.nblaisdell.home.data.repository.TODO_TITLE_MAX
 import com.nblaisdell.home.data.repository.TimeBudgetRepository
 import com.nblaisdell.home.data.repository.TodoDraft
 import com.nblaisdell.home.data.todo.Enforcement
@@ -49,6 +50,7 @@ import com.nblaisdell.home.data.todo.TodoType
 import com.nblaisdell.home.data.todo.formatMinutes
 import com.nblaisdell.home.ui.components.EnforcementPermissions
 import com.nblaisdell.home.ui.components.rememberEnforcementReadiness
+import com.nblaisdell.home.ui.screens.jira.JiraIssueLink
 import com.nblaisdell.home.ui.theme.HomeTheme
 import java.time.LocalDate
 
@@ -71,13 +73,17 @@ fun TodoSheet(
     onShowHistory: (() -> Unit)? = null,
     /** Adding only: the due date to start with (the day picked on the calendar, HOME-6). */
     initialDueDate: LocalDate? = null,
+    /** Adding only: starting values, e.g. from a Jira issue (HOME-92). */
+    prefill: TodoDraft? = null,
+    /** The Jira issue it's made from. Shows its key, and hides Repeats: closing the issue completes the to-do. */
+    jiraIssueId: String? = null,
 ) {
     val editing = initial != null
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var form by remember { mutableStateOf(initial ?: TodoDraft(title = "", type = defaultType, dueDate = initialDueDate)) }
+    var form by remember { mutableStateOf(initial ?: prefill ?: TodoDraft(title = "", type = defaultType, dueDate = initialDueDate)) }
     var estimateText by remember { mutableStateOf(form.estimateMinutes?.takeIf { it !in ESTIMATES }?.toString() ?: "") }
     val titleFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { if (!editing) titleFocus.requestFocus() }
+    LaunchedEffect(Unit) { if (!editing && prefill == null) titleFocus.requestFocus() }
 
     val enforcementProblem = enforcementProblem(form)
     val canSave = form.title.isNotBlank() && enforcementProblem == null
@@ -105,10 +111,17 @@ fun TodoSheet(
                 .imePadding(),
             verticalArrangement = Arrangement.spacedBy(HomeTheme.spacing.medium),
         ) {
-            Text(if (editing) "Edit to-do" else "Add to-do", style = MaterialTheme.typography.titleLarge)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (editing) "Edit to-do" else "Add to-do",
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.weight(1f),
+                )
+                if (jiraIssueId != null) JiraIssueLink(jiraIssueId)
+            }
             OutlinedTextField(
                 value = form.title,
-                onValueChange = { form = form.copy(title = it) },
+                onValueChange = { form = form.copy(title = it.take(TODO_TITLE_MAX)) },
                 label = { Text("What") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
@@ -125,7 +138,7 @@ fun TodoSheet(
                 }
             }
 
-            ScheduleFields(form, today, onChange = { form = it })
+            ScheduleFields(form, today, canRepeat = jiraIssueId == null, onChange = { form = it })
 
             SectionLabel("How long")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(HomeTheme.spacing.small)) {
@@ -296,10 +309,12 @@ private fun AlarmPermissionsDialog(initial: EnforcementReadiness, onDone: () -> 
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ScheduleFields(form: TodoDraft, today: LocalDate, onChange: (TodoDraft) -> Unit) {
-    SectionLabel("Repeats")
-    RecurrencePicker(form.recurrence, today) { rule ->
-        onChange(form.copy(recurrence = rule, dueDate = if (rule != null) null else form.dueDate))
+private fun ScheduleFields(form: TodoDraft, today: LocalDate, canRepeat: Boolean, onChange: (TodoDraft) -> Unit) {
+    if (canRepeat) {
+        SectionLabel("Repeats")
+        RecurrencePicker(form.recurrence, today) { rule ->
+            onChange(form.copy(recurrence = rule, dueDate = if (rule != null) null else form.dueDate))
+        }
     }
     SectionLabel("When")
     FlowRow(horizontalArrangement = Arrangement.spacedBy(HomeTheme.spacing.small)) {

@@ -131,7 +131,20 @@ export const TodoOccurrence = Type.Object(
 export type TodoOccurrence = Static<typeof TodoOccurrence>
 
 export const TodoOccurrenceUpsert = Type.Object(
-  { ...occurrenceFields, modifiedAt: modifiedAt(), deleted: Type.Optional(Type.Boolean({ default: false })) },
+  {
+    ...occurrenceFields,
+    modifiedAt: modifiedAt(),
+    deleted: Type.Optional(Type.Boolean({ default: false })),
+    baseVersion: Type.Optional(
+      Type.Integer({
+        format: 'int64',
+        minimum: 0,
+        description:
+          'Version of the occurrence the device had when it made this edit; 0 if it had none. An edit made ' +
+          'without having seen that a closed Jira issue completed the to-do does not reopen it.',
+      }),
+    ),
+  },
   { $id: 'TodoOccurrenceUpsert' },
 )
 export type TodoOccurrenceUpsert = Static<typeof TodoOccurrenceUpsert>

@@ -23,6 +23,9 @@ import kotlinx.serialization.Serializable
 /** Not in the nav bar: opened from the To-Do screen and from Settings (HOME-30). */
 @Serializable data object AlarmsRoute
 
+/** Not in the nav bar: opened from the To-Do screen's List tab (HOME-92). */
+@Serializable data object JiraPickerRoute
+
 /**
  * Not in the nav bar: how one week went (HOME-81), opened by the planning reminder and from the
  * Week tab's menu. [weekStart] is that week's Monday, as YYYY-MM-DD.

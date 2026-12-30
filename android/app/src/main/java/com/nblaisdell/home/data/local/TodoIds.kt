@@ -18,5 +18,8 @@ object TodoIds {
     fun timeBudget(scope: BudgetScope, key: String): String =
         nameUuid("home-time-budget:${scope.name.lowercase()}:$key")
 
+    /** The to-do made from a Jira issue (HOME-92). */
+    fun forJiraIssue(issueId: String): String = nameUuid("home-jira-todo:$issueId")
+
     private fun nameUuid(name: String) = UUID.nameUUIDFromBytes(name.toByteArray(Charsets.UTF_8)).toString()
 }

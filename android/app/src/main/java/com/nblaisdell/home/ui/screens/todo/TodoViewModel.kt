@@ -3,10 +3,12 @@ package com.nblaisdell.home.ui.screens.todo
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.nblaisdell.home.data.local.JiraIssueEntity
 import com.nblaisdell.home.data.local.PlannedBlockEntity
 import com.nblaisdell.home.data.local.TimeBudgetEntity
 import com.nblaisdell.home.data.local.TodoEntity
 import com.nblaisdell.home.data.local.TodoOccurrenceEntity
+import com.nblaisdell.home.data.repository.JiraRepository
 import com.nblaisdell.home.data.repository.PlaceResult
 import com.nblaisdell.home.data.repository.PlanRepository
 import com.nblaisdell.home.data.repository.TimeBudgetRepository
@@ -57,6 +59,10 @@ data class TodoUiState(
     val week: WeekGrid? = null,
     /** Whether a typical week has been saved (HOME-79). */
     val hasTemplate: Boolean = false,
+    /** The Jira issues to-dos were made from, by id (HOME-92). */
+    val jiraIssues: Map<String, JiraIssueEntity> = emptyMap(),
+    /** Whether any Jira project is active, so there is something to add from. */
+    val canAddFromJira: Boolean = false,
 ) {
     val isEmpty: Boolean get() = sections.isEmpty()
 }
@@ -72,6 +78,7 @@ class TodoViewModel @Inject constructor(
     private val planRepository: PlanRepository,
     private val today: Today,
     private val savedState: SavedStateHandle,
+    jiraRepository: JiraRepository,
     tracker: SyncStatusTracker,
     appLinks: AppLinks,
 ) : ViewModel() {
@@ -110,7 +117,11 @@ class TodoViewModel @Inject constructor(
 
     private val weekBlocks = weekStart.flatMapLatest { monday -> planRepository.week(monday).map { monday to it } }
 
-    val uiState: StateFlow<TodoUiState> =
+    private val jira = combine(jiraRepository.linkedIssues, jiraRepository.projects) { issues, projects ->
+        issues.associateBy { it.id } to projects.any { it.active }
+    }
+
+    private val withoutJira: Flow<TodoUiState> =
         combine(data, tab, planDay, weekBlocks, planRepository.template) { d, tabName, dayText, (monday, blocks), template ->
             val day = when (dayText) {
                 null -> d.date
@@ -136,6 +147,11 @@ class TodoViewModel @Inject constructor(
                 } else null,
                 hasTemplate = template.isNotEmpty(),
             )
+        }
+
+    val uiState: StateFlow<TodoUiState> =
+        combine(withoutJira, jira) { state, (issues, canAdd) ->
+            state.copy(jiraIssues = issues, canAddFromJira = canAdd)
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TodoUiState())
 
     fun selectTab(tab: TodoTab) {

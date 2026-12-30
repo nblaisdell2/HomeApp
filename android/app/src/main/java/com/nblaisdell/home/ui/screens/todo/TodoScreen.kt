@@ -24,6 +24,7 @@ import com.nblaisdell.home.data.local.TodoEntity
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -76,12 +77,14 @@ import com.nblaisdell.home.ui.components.EmptyState
 import com.nblaisdell.home.ui.components.HomeScreenScaffold
 import com.nblaisdell.home.ui.components.LoadingState
 import com.nblaisdell.home.ui.components.SyncStatusIndicator
+import com.nblaisdell.home.ui.screens.jira.JiraKeyButton
 import com.nblaisdell.home.ui.theme.HomeTheme
 
 @Composable
 fun TodoScreen(
     onOpenHours: () -> Unit = {},
     onOpenAlarms: () -> Unit = {},
+    onAddFromJira: () -> Unit = {},
     onOpenReview: (java.time.LocalDate) -> Unit = {},
     viewModel: TodoViewModel = hiltViewModel(),
 ) {
@@ -99,6 +102,7 @@ fun TodoScreen(
             onToggleStep = viewModel::toggleStep,
             onSelectTab = viewModel::selectTab,
             onOpenAlarms = onOpenAlarms,
+            onAddFromJira = onAddFromJira,
             plan = PlanActions(
                 onSelectDay = viewModel::selectPlanDay,
                 onPlanOn = viewModel::planOn,
@@ -137,6 +141,8 @@ data class TodoActions(
     val onSelectTab: (TodoTab) -> Unit = {},
     /** Opens the Alarms screen (HOME-30). */
     val onOpenAlarms: () -> Unit = {},
+    /** Opens the Jira picker (HOME-92). */
+    val onAddFromJira: () -> Unit = {},
     val plan: PlanActions = PlanActions(),
     /** The Week tab (HOME-5). Removing a block and opening a to-do are wired up by [TodoContent]. */
     val week: WeekActions = WeekActions(),
@@ -228,11 +234,30 @@ fun TodoContent(state: TodoUiState, actions: TodoActions) {
         snackbarHost = { SnackbarHost(snackbar) },
         floatingActionButton = {
             if (state.tab == TodoTab.LIST) {
-                ExtendedFloatingActionButton(
-                    onClick = { adding = true },
-                    icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-                    text = { Text("Add to-do") },
-                )
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(HomeTheme.spacing.small),
+                ) {
+                    if (state.canAddFromJira) {
+                        SmallFloatingActionButton(
+                            onClick = actions.onAddFromJira,
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        ) {
+                            Text(
+                                "Jira",
+                                style = MaterialTheme.typography.labelLarge,
+                                modifier = Modifier
+                                    .padding(horizontal = HomeTheme.spacing.medium)
+                                    .semantics { contentDescription = "Add from Jira" },
+                            )
+                        }
+                    }
+                    ExtendedFloatingActionButton(
+                        onClick = { adding = true },
+                        icon = { Icon(Icons.Filled.Add, contentDescription = null) },
+                        text = { Text("Add to-do") },
+                    )
+                }
             }
         },
     ) {
@@ -294,6 +319,7 @@ fun TodoContent(state: TodoUiState, actions: TodoActions) {
     if (editing != null) {
         TodoSheet(
             initial = editing.toDraft(),
+            jiraIssueId = editing.jiraIssueId,
             onDismiss = { editingId = null },
             onSave = { actions.onUpdate(editing.id, it) },
             today = state.today,
@@ -332,7 +358,7 @@ private fun TodoList(
                 HorizontalDivider()
             }
         }
-        item { Spacer(Modifier.height(FAB_CLEARANCE)) }
+        item { Spacer(Modifier.height(if (state.canAddFromJira) TWO_FABS_CLEARANCE else FAB_CLEARANCE)) }
     }
 }
 
@@ -349,6 +375,7 @@ private fun TodoRow(
     val overdue = instance.isOverdue(state.today)
     var expanded by rememberSaveable(instance.id) { mutableStateOf(false) }
     val steps = instance.todo.steps
+    val jiraIssue = instance.todo.jiraIssueId?.let(state.jiraIssues::get)
     // A fresh swipe state for each version of the row. When Undo brings a swiped row back, the
     // list may still hold its old composition (exit animation), whose state is "dismissed": that
     // would keep the row hidden and report the dismissal again, deleting it a second time.
@@ -370,13 +397,18 @@ private fun TodoRow(
     ) {
         Column(Modifier.background(MaterialTheme.colorScheme.surface)) {
             ListItem(
-                trailingContent = if (steps.isEmpty()) null else {
+                trailingContent = if (steps.isEmpty() && jiraIssue == null) null else {
                     {
-                        IconButton(onClick = { expanded = !expanded }) {
-                            Icon(
-                                if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                                contentDescription = if (expanded) "Hide steps" else "Show steps",
-                            )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (jiraIssue != null) JiraKeyButton(jiraIssue)
+                            if (steps.isNotEmpty()) {
+                                IconButton(onClick = { expanded = !expanded }) {
+                                    Icon(
+                                        if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                                        contentDescription = if (expanded) "Hide steps" else "Show steps",
+                                    )
+                                }
+                            }
                         }
                     }
                 },
@@ -399,7 +431,7 @@ private fun TodoRow(
                         color = if (instance.isDone) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified,
                     )
                 },
-                supportingContent = rowDetails(instance, state.today)?.let { details ->
+                supportingContent = rowDetails(instance, state.today, jiraIssue)?.let { details ->
                     {
                         Text(
                             details,
@@ -475,6 +507,7 @@ private fun SectionHeader(section: TodoSection) {
 
 /** Room below the last row so the FAB never covers it. */
 private val FAB_CLEARANCE = 88.dp
+private val TWO_FABS_CLEARANCE = 144.dp
 
 @Preview(showBackground = true, widthDp = 400)
 @Composable
