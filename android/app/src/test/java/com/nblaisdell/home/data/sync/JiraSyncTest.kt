@@ -8,6 +8,7 @@ import com.nblaisdell.home.data.local.JiraChoiceEntity
 import com.nblaisdell.home.data.local.JiraDao
 import com.nblaisdell.home.data.local.JiraIssueEntity
 import com.nblaisdell.home.data.local.JiraProjectEntity
+import com.nblaisdell.home.data.local.JiraProjectSummary
 import com.nblaisdell.home.data.local.JiraStatusEntity
 import com.nblaisdell.home.data.local.SyncStateDao
 import com.nblaisdell.home.data.local.SyncStateEntity
@@ -197,7 +198,7 @@ class JiraSyncTest {
         override suspend fun upsertProject(project: JiraProjectEntity) { projects[project.id] = project }
         override suspend fun upsertIssue(issue: JiraIssueEntity) { issues[issue.id] = issue }
         override suspend fun putStatus(status: JiraStatusEntity) { this.status = status }
-        override fun observeProjectCount(): Flow<Int> = flowOf(projects.size)
+        override fun observeProjects(): Flow<List<JiraProjectSummary>> = flowOf(emptyList())
         override fun observeStatus(): Flow<JiraStatusEntity?> = flowOf(status)
     }
 

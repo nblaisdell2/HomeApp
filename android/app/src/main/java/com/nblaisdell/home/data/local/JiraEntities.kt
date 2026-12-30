@@ -83,6 +83,22 @@ data class JiraStatusEntity(
     val problem: JiraProblem? = null,
 )
 
+/** A project with my choice for it and what this device has of its issues; see [JiraDao.observeProjects]. */
+data class JiraProjectSummary(
+    val id: String,
+    val key: String,
+    val name: String,
+    val active: Boolean = false,
+    /** When it was last switched on or off; null if never. */
+    @ColumnInfo(name = "chosen_at") val chosenAt: Long? = null,
+    /** The choice hasn't reached the server yet. */
+    @ColumnInfo(name = "pending_sync") val pendingSync: Boolean = false,
+    /** Every issue on this device, in any status. 0 = not loaded yet, or the project is empty. */
+    @ColumnInfo(name = "issue_count") val issueCount: Int = 0,
+    /** Stories, tasks and bugs that aren't done. */
+    @ColumnInfo(name = "open_count") val openCount: Int = 0,
+)
+
 @Dao
 interface JiraDao {
     @Upsert
@@ -94,8 +110,25 @@ interface JiraDao {
     @Upsert
     suspend fun putStatus(status: JiraStatusEntity)
 
-    @Query("SELECT COUNT(*) FROM jira_projects WHERE deleted = 0")
-    fun observeProjectCount(): Flow<Int>
+    /**
+     * Every project, A to Z. There is at most one choice per project ([JiraChoiceEntity.idFor]), so
+     * the joins don't multiply the issue counts.
+     */
+    @Query(
+        """SELECT p.id, p.`key`, p.name,
+                  COALESCE(c.deleted = 0, 0) AS active,
+                  c.modified_at AS chosen_at,
+                  COALESCE(c.pending_sync, 0) AS pending_sync,
+                  COUNT(i.id) AS issue_count,
+                  COALESCE(SUM(i.hierarchy_level = 0 AND i.status_category != 'DONE'), 0) AS open_count
+             FROM jira_projects p
+             LEFT JOIN jira_choices c ON c.kind = 'PROJECT' AND c.jira_id = p.id
+             LEFT JOIN jira_issues i ON i.project_id = p.id AND i.deleted = 0
+            WHERE p.deleted = 0
+            GROUP BY p.id
+            ORDER BY p.name COLLATE NOCASE, p.`key`""",
+    )
+    fun observeProjects(): Flow<List<JiraProjectSummary>>
 
     /** Null until the first sync. */
     @Query("SELECT * FROM jira_status WHERE id = 0")
