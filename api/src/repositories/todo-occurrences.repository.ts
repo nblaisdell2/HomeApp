@@ -52,6 +52,12 @@ export async function listOccurrenceChangesSince(db: Db, since: number, limit: n
   return { occurrences, cursor, hasMore }
 }
 
+/** One occurrence, deleted or not; null if nothing has happened to it yet. */
+export async function getOccurrence(db: Db, id: string): Promise<TodoOccurrence | null> {
+  const { rows } = await db.query<Row>(`SELECT ${COLUMNS} FROM todo_occurrences WHERE id = $1`, [id])
+  return rows[0] ? toOccurrence(rows[0]) : null
+}
+
 /** Last-write-wins upsert of one occurrence; see upsertItem. Must run inside a transaction. */
 export async function upsertOccurrence(
   client: PoolClient,

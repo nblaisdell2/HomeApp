@@ -8,13 +8,15 @@ import {
   storeRefresh,
   storeRefreshProblem,
 } from '../repositories/jira.repository.js'
+import { completeClosedTodos } from '../repositories/jira-todos.repository.js'
 import type { JiraStatus } from '../schemas/jira.js'
 
 const REFRESH_INTERVAL_MS = 15 * 60_000
 
 /**
  * Keeps jira_projects and jira_issues in step with Jira (HOME-90): every 15 minutes once the
- * server is listening, and whenever [refresh] is called. Without Jira settings it does nothing.
+ * server is listening, and whenever [refresh] is called. A refresh also completes the to-dos
+ * whose issue was closed (HOME-92). Without Jira settings it does nothing.
  */
 export class JiraSync {
   private readonly client: JiraClient | null
@@ -87,9 +89,13 @@ export class JiraSync {
     try {
       // Read everything first: a failure part-way must leave the stored data alone.
       const { projects, issues } = await this.readJira(client)
-      const changed = await pg.transact((tx) => storeRefresh(tx, projects, issues, attemptedAt))
+      const changed = await pg.transact(async (tx) => ({
+        ...(await storeRefresh(tx, projects, issues, attemptedAt)),
+        completed: await completeClosedTodos(tx, new Date()),
+      }))
       if (changed.project) changes.publish({ entity: 'jira_project', ...changed.project })
       if (changed.issue) changes.publish({ entity: 'jira_issue', ...changed.issue })
+      if (changed.completed) changes.publish({ entity: 'todo_occurrence', ...changed.completed })
     } catch (err) {
       if (this.closing.signal.aborted) return // shutting down, not a Jira problem
       if (err instanceof JiraError) log.warn({ problem: err.problem }, `Jira refresh failed: ${err.message}`)
