@@ -167,6 +167,9 @@ and the token stays on the server. Settings → Jira in the app shows whether it
 | `JIRA_EMAIL` | The Atlassian account the token belongs to |
 | `JIRA_API_TOKEN` | The token |
 
+3. In the app, open Settings → Jira and turn on the projects you're working on. The choice syncs to
+   every device, and a project's issues load as soon as it's on.
+
 Tokens last at most a year. When one expires, the app keeps showing the last data and Settings says
 Jira rejected the token: create a new one and replace `JIRA_API_TOKEN`. Without these variables
 everything else works, and Jira shows as not connected.

@@ -1,22 +1,34 @@
 package com.nblaisdell.home.ui.screens.settings
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Checklist
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.nblaisdell.home.data.jira.JiraProblem
+import com.nblaisdell.home.data.local.JiraProjectSummary
 import com.nblaisdell.home.data.local.JiraStatusEntity
 import com.nblaisdell.home.data.repository.JiraRepository
 import com.nblaisdell.home.ui.components.SectionCard
@@ -36,7 +48,7 @@ import javax.inject.Inject
 
 data class JiraUiState(
     val status: JiraStatusEntity? = null,
-    val projectCount: Int = 0,
+    val projects: List<JiraProjectSummary> = emptyList(),
     val refreshing: Boolean = false,
     /** The last "Refresh now" couldn't reach the Home server. */
     val serverUnreachable: Boolean = false,
@@ -47,9 +59,13 @@ class JiraViewModel @Inject constructor(private val repository: JiraRepository) 
     private val transient = MutableStateFlow(JiraUiState())
 
     val uiState: StateFlow<JiraUiState> =
-        combine(repository.status, repository.projectCount, transient) { status, projects, t ->
-            t.copy(status = status, projectCount = projects)
+        combine(repository.status, repository.projects, transient) { status, projects, t ->
+            t.copy(status = status, projects = projects)
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), JiraUiState())
+
+    fun setActive(projectId: String, active: Boolean) {
+        viewModelScope.launch { repository.setProjectActive(projectId, active) }
+    }
 
     fun refresh() {
         if (transient.value.refreshing) return
@@ -60,18 +76,21 @@ class JiraViewModel @Inject constructor(private val repository: JiraRepository) 
     }
 }
 
-/** Whether the server can read Jira, how current the copy is, and why it stopped (HOME-90). */
+/**
+ * Whether the server can read Jira, how current the copy is, and why it stopped (HOME-90), and a
+ * switch for each project I'm working on (HOME-91).
+ */
 @Composable
 fun JiraCard() {
     if (LocalInspectionMode.current) return
     val viewModel: JiraViewModel = hiltViewModel()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    JiraCardContent(state, onRefresh = viewModel::refresh)
+    JiraCardContent(state, onRefresh = viewModel::refresh, onSetActive = viewModel::setActive)
 }
 
 @Composable
-private fun JiraCardContent(state: JiraUiState, onRefresh: () -> Unit) {
-    val text = jiraStatusText(state.status, state.projectCount, ZoneId.systemDefault())
+private fun JiraCardContent(state: JiraUiState, onRefresh: () -> Unit, onSetActive: (String, Boolean) -> Unit) {
+    val text = jiraStatusText(state.status, state.projects.size, ZoneId.systemDefault())
     SectionCard(title = "Jira", icon = Icons.Outlined.Checklist) {
         Text(
             text.summary,
@@ -91,7 +110,50 @@ private fun JiraCardContent(state: JiraUiState, onRefresh: () -> Unit) {
         }
         if (state.status?.connected == true) {
             OutlinedButton(onClick = onRefresh, enabled = !state.refreshing) { Text("Refresh now") }
+            if (state.projects.isNotEmpty()) JiraProjects(state.projects, state.status, onSetActive)
         }
+    }
+}
+
+@Composable
+private fun JiraProjects(
+    projects: List<JiraProjectSummary>,
+    status: JiraStatusEntity,
+    onSetActive: (String, Boolean) -> Unit,
+) {
+    HorizontalDivider()
+    Text(
+        "Turn on the projects you're working on.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Column {
+        projects.forEach { project ->
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(HomeTheme.spacing.medium),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .toggleable(project.active, role = Role.Switch) { onSetActive(project.id, it) }
+                    .heightIn(min = 56.dp)
+                    .padding(vertical = HomeTheme.spacing.extraSmall),
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(project.name, style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        jiraProjectText(project, status),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                // The whole row toggles, so the switch itself takes no clicks.
+                Switch(checked = project.active, onCheckedChange = null)
+            }
+        }
+    }
+    // Below the list, so the rows don't move while switching.
+    activeProjectsHint(projects.count { it.active })?.let {
+        Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -119,13 +181,45 @@ internal fun jiraStatusText(status: JiraStatusEntity?, projectCount: Int, zone: 
     }
 }
 
+/** The line under a project's name: its key and, when it's on, its open issues or why there are none yet. */
+internal fun jiraProjectText(project: JiraProjectSummary, status: JiraStatusEntity): String {
+    if (!project.active) return project.key
+    val readSinceChosen = (status.lastSuccessAt ?: 0) >= (project.chosenAt ?: 0)
+    val detail = when {
+        project.pendingSync -> "Waiting to sync"
+        project.issueCount == 0 && !readSinceChosen ->
+            if (status.problem != null) "Issues not loaded yet" else "Loading issues…"
+        project.openCount == 0 -> "No open issues"
+        project.openCount == 1 -> "1 open issue"
+        else -> "${project.openCount} open issues"
+    }
+    return "${project.key} · $detail"
+}
+
+private const val SUGGESTED_ACTIVE_PROJECTS = 3
+
+/** A nudge, not a limit. */
+internal fun activeProjectsHint(active: Int): String? =
+    if (active <= SUGGESTED_ACTIVE_PROJECTS) null
+    else "$active projects are active. Keeping it to two or three makes it easier to focus."
+
 @Preview(showBackground = true, widthDp = 400)
 @Composable
 private fun JiraCardPreview() {
     HomeTheme {
         JiraCardContent(
-            JiraUiState(JiraStatusEntity(connected = true, lastSuccessAt = 1_798_490_400_000, problem = JiraProblem.AUTH)),
+            JiraUiState(
+                JiraStatusEntity(connected = true, lastSuccessAt = 1_798_490_400_000, problem = JiraProblem.AUTH),
+                projects = listOf(
+                    JiraProjectSummary("1", "SPOT", "Encore"),
+                    JiraProjectSummary("2", "EV", "Evercent", active = true, issueCount = 111, openCount = 42),
+                    JiraProjectSummary("3", "HOME", "Home", active = true, issueCount = 84, openCount = 31),
+                    JiraProjectSummary("4", "PULSE", "Pulse", active = true, chosenAt = 1_798_490_500_000),
+                    JiraProjectSummary("5", "STASH", "Stash", active = true, pendingSync = true),
+                ),
+            ),
             onRefresh = {},
+            onSetActive = { _, _ -> },
         )
     }
 }

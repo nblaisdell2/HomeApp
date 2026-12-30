@@ -1,6 +1,7 @@
 package com.nblaisdell.home.ui.screens.settings
 
 import com.nblaisdell.home.data.jira.JiraProblem
+import com.nblaisdell.home.data.local.JiraProjectSummary
 import com.nblaisdell.home.data.local.JiraStatusEntity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -43,5 +44,41 @@ class JiraStatusTextTest {
         assertNull(off.updated)
         assertFalse(off.isError)
         assertEquals("Connected. Waiting for the first update.", text(JiraStatusEntity(connected = true)).summary)
+    }
+
+    private val read = JiraStatusEntity(connected = true, lastSuccessAt = 1_000)
+    private val failing = read.copy(problem = JiraProblem.UNREACHABLE)
+    private val home = JiraProjectSummary("10137", "HOME", "Home", active = true, chosenAt = 500)
+
+    @Test
+    fun `a project that is off shows only its key`() {
+        assertEquals("HOME", jiraProjectText(home.copy(active = false), read))
+        // Just switched off: its issues may still be here for a moment.
+        assertEquals("HOME", jiraProjectText(home.copy(active = false, pendingSync = true, issueCount = 9, openCount = 4), read))
+    }
+
+    @Test
+    fun `an active project shows its open issues`() {
+        assertEquals("HOME · 31 open issues", jiraProjectText(home.copy(issueCount = 84, openCount = 31), read))
+        assertEquals("HOME · 1 open issue", jiraProjectText(home.copy(issueCount = 84, openCount = 1), read))
+        assertEquals("HOME · No open issues", jiraProjectText(home.copy(issueCount = 84), read))
+        assertEquals("HOME · No open issues", jiraProjectText(home, read)) // read since, and empty
+        assertEquals("HOME · 31 open issues", jiraProjectText(home.copy(issueCount = 84, openCount = 31), failing))
+    }
+
+    @Test
+    fun `a project just switched on says what it is waiting for`() {
+        val justOn = home.copy(chosenAt = 2_000)
+        assertEquals("HOME · Waiting to sync", jiraProjectText(justOn.copy(pendingSync = true), read))
+        assertEquals("HOME · Loading issues…", jiraProjectText(justOn, read))
+        assertEquals("HOME · Loading issues…", jiraProjectText(justOn, JiraStatusEntity(connected = true)))
+        assertEquals("HOME · Issues not loaded yet", jiraProjectText(justOn, failing))
+    }
+
+    @Test
+    fun `hints above three active projects`() {
+        assertNull(activeProjectsHint(0))
+        assertNull(activeProjectsHint(3))
+        assertTrue(activeProjectsHint(4)!!.startsWith("4 projects are active."))
     }
 }
