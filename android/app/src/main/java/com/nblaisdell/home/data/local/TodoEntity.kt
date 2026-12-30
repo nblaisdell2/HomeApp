@@ -47,6 +47,8 @@ data class TodoEntity(
     @ColumnInfo(name = "rec_carry_over") val recCarryOver: Boolean = false,
     @ColumnInfo(name = "weekly_target_minutes") val weeklyTargetMinutes: Int? = null,
     val steps: List<TodoStep> = emptyList(),
+    /** The Jira issue it was made from ([JiraIssueEntity.id]). */
+    @ColumnInfo(name = "jira_issue_id") val jiraIssueId: String? = null,
     @ColumnInfo(name = "modified_at") val modifiedAt: Long,
     val deleted: Boolean = false,
     @ColumnInfo(name = "server_version") val serverVersion: Long? = null,

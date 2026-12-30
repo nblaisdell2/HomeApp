@@ -24,6 +24,7 @@ export default fp(
         tags: [
           { name: 'health', description: 'Service status' },
           { name: 'shopping', description: 'Shopping list items and stores' },
+          { name: 'jira', description: 'Jira projects and issues, read by the server' },
           { name: 'events', description: 'Live change notifications' },
         ],
         components: {

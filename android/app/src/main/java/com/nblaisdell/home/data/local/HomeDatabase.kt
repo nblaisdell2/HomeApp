@@ -26,8 +26,12 @@ import androidx.room.Upsert
         EnforcementOverrideEntity::class,
         EnforcementPauseEntity::class,
         PlannedBlockEntity::class,
+        JiraProjectEntity::class,
+        JiraIssueEntity::class,
+        JiraChoiceEntity::class,
+        JiraStatusEntity::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -41,6 +45,8 @@ abstract class HomeDatabase : RoomDatabase() {
     abstract fun enforcementOverrideDao(): EnforcementOverrideDao
     abstract fun enforcementPauseDao(): EnforcementPauseDao
     abstract fun plannedBlockDao(): PlannedBlockDao
+    abstract fun jiraDao(): JiraDao
+    abstract fun jiraChoiceDao(): JiraChoiceDao
 
     companion object {
         const val NAME = "home.db"

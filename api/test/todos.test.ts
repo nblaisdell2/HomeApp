@@ -183,3 +183,13 @@ describe('GET /v1/todos?since=', () => {
     expect((await changes(page2.cursor)).json()).toEqual({ todos: [], cursor: page2.cursor, hasMore: false })
   })
 })
+
+describe('jiraIssueId', () => {
+  it('is kept, cleared when left out, and must be a numeric id', async () => {
+    const id = randomUUID()
+    expect((await put(id, base({ jiraIssueId: '12630' }))).json().todo.jiraIssueId).toBe('12630')
+    expect((await changes()).json().todos[0].jiraIssueId).toBe('12630')
+    expect((await put(id, base({ modifiedAt: at(1) }))).json().todo).not.toHaveProperty('jiraIssueId')
+    expect((await put(id, base({ modifiedAt: at(2), jiraIssueId: 'HOME-90' }))).statusCode).toBe(400)
+  })
+})

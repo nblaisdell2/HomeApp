@@ -1,13 +1,5 @@
 import { Type, type Static } from 'typebox'
-import { applied, cursor, hasMore, modifiedAt, ref, version } from './common.js'
-
-/**
- * Named string enum. Registered with an $id so the spec emits one component and the Kotlin
- * generator makes one enum class, instead of an inline enum per property.
- */
-function NamedEnum<const T extends readonly string[]>(id: string, values: T, description: string) {
-  return Type.Unsafe<T[number]>({ $id: id, type: 'string', enum: [...values], description })
-}
+import { applied, cursor, hasMore, modifiedAt, NamedEnum, ref, version } from './common.js'
 
 export const TodoType = NamedEnum('TodoType', ['need', 'have', 'want'], 'Need to do, have to do, or want to do')
 export const EnforcementLevel = NamedEnum(
@@ -82,6 +74,9 @@ const todoFields = {
     Type.Integer({ minimum: 1, maximum: 10080, description: 'Recurring only: weekly time target, in minutes' }),
   ),
   steps: Type.Array(ref(TodoStep), { maxItems: 50, description: 'Checklist; checked state is per occurrence' }),
+  jiraIssueId: Type.Optional(
+    Type.String({ pattern: '^[0-9]{1,20}$', description: 'Id of the Jira issue it was made from (see JiraIssue)' }),
+  ),
 }
 
 export const Todo = Type.Object(

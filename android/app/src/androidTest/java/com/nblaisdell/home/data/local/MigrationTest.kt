@@ -202,6 +202,35 @@ class MigrationTest {
         db.close()
     }
 
+    @Test
+    fun migrate7To8_addsJiraTablesAndKeepsTodos() {
+        helper.createDatabase(DB, 7).use { db ->
+            db.execSQL(
+                """INSERT INTO todos (id, title, type, enforcement, rec_carry_over, steps, modified_at, deleted, pending_sync)
+                   VALUES ('t', 'Laundry', 'NEED', 'NONE', 0, '[]', 1, 0, 1)""",
+            )
+        }
+
+        val db = helper.runMigrationsAndValidate(DB, 8, true, MIGRATION_7_8)
+
+        db.query("SELECT title, pending_sync, jira_issue_id FROM todos WHERE id = 't'").use { c ->
+            c.moveToFirst()
+            assertEquals("Laundry", c.getString(0))
+            assertEquals(1, c.getInt(1)) // pending edit is kept
+            assertTrue(c.isNull(2))
+        }
+        db.execSQL(
+            """INSERT INTO jira_issues (id, project_id, key, title, type, hierarchy_level, status, status_category, rank, url, deleted)
+               VALUES ('2', '1', 'HOME-2', 'Second', 'Story', 0, 'To Do', 'TODO', '0|i005px:', 'u', 0),
+                      ('1', '1', 'HOME-1', 'First', 'Story', 0, 'To Do', 'TODO', '0|i005pp:', 'u', 0)""",
+        )
+        db.query("SELECT key FROM jira_issues ORDER BY rank").use { c ->
+            c.moveToFirst()
+            assertEquals("HOME-1", c.getString(0))
+        }
+        db.close()
+    }
+
     private companion object {
         const val DB = "migration-test.db"
     }

@@ -18,6 +18,9 @@ client generator). Jira project HOME; README.md covers setup and commands.
   `/v1/<table>` GET-changes + PUT route pair, a `ChangeEvent.entity` value, and on Android a
   `CursorSync` subclass (`data/sync/EntitySync.kt`) listed in `SyncEngine` in dependency order.
   Nothing is hard-deleted; deletes are `deleted = true` tombstones.
+- Jira tables (`jira_projects`, `jira_issues`) are server-owned: only `api/src/plugins/jira.ts` writes
+  them, from a complete read of Jira, and devices pull them with `CursorPull` (no push). My choices
+  live in `jira_choices`, a normal synced table. Tests use `api/test/fake-jira.ts`, never a real token.
 - Room schema changes need a `Migration` in `data/local/Migrations.kt` and a `MigrationTest` case
   (`./gradlew :app:connectedDebugAndroidTest` with an emulator running).
 - Generated client: `com.nblaisdell.home.data.remote.generated.*` under `app/build/generated`.

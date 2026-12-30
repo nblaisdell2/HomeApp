@@ -16,6 +16,14 @@ export function StringEnum<const T extends readonly string[]>(values: T, options
   return Type.Unsafe<T[number]>({ type: 'string', enum: [...values], ...options })
 }
 
+/**
+ * Named string enum. Registered with an $id so the spec emits one component and the Kotlin
+ * generator makes one enum class, instead of an inline enum per property.
+ */
+export function NamedEnum<const T extends readonly string[]>(id: string, values: T, description: string) {
+  return Type.Unsafe<T[number]>({ $id: id, type: 'string', enum: [...values], description })
+}
+
 /* Field builders shared by every synced entity's schemas. */
 export const modifiedAt = (description?: string) =>
   Type.String({ format: 'date-time', ...(description ? { description } : {}) })

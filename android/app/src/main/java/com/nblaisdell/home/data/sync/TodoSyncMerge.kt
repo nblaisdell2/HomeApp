@@ -83,6 +83,7 @@ internal fun TodoEntity.toUpsert() = TodoUpsert(
         )
     },
     weeklyTargetMinutes = weeklyTargetMinutes,
+    jiraIssueId = jiraIssueId,
     deleted = deleted,
 )
 
@@ -107,6 +108,7 @@ internal fun Todo.toEntity() = TodoEntity(
     recCarryOver = recurrence?.carryOver ?: false,
     weeklyTargetMinutes = weeklyTargetMinutes,
     steps = steps.map { TodoStep(it.id.toString(), it.title) },
+    jiraIssueId = jiraIssueId,
     modifiedAt = parseInstant(modifiedAt),
     deleted = deleted,
     serverVersion = version,

@@ -26,6 +26,7 @@ interface Row {
   rec_carry_over: boolean
   weekly_target_minutes: number | null
   steps: Todo['steps']
+  jira_issue_id: string | null
   modified_at: Date
   deleted: boolean
   version: number
@@ -35,7 +36,7 @@ const COLUMNS =
   'id, title, type, notes, due_date, due_time, estimate_minutes, enforcement, enforce_start, enforce_end, ' +
   'dismiss_delay_seconds, ' +
   'rec_freq, rec_interval, rec_weekdays, rec_month_day, rec_starts_on, rec_ends_on, rec_carry_over, ' +
-  'weekly_target_minutes, steps, modified_at, deleted, version'
+  'weekly_target_minutes, steps, jira_issue_id, modified_at, deleted, version'
 
 /** Copies a nullable column into an optional field, leaving the field out when null. */
 function opt<K extends string, V>(key: K, value: V | null): { [P in K]?: V } {
@@ -72,6 +73,7 @@ function toTodo(r: Row): Todo {
     ...(recurrence ? { recurrence } : {}),
     ...opt('weeklyTargetMinutes', r.weekly_target_minutes),
     steps: r.steps,
+    ...opt('jiraIssueId', r.jira_issue_id),
     modifiedAt: r.modified_at.toISOString(),
     deleted: r.deleted,
     version: r.version,
@@ -107,8 +109,8 @@ export async function upsertTodo(
     `INSERT INTO todos (id, title, type, notes, due_date, due_time, estimate_minutes, enforcement,
                         enforce_start, enforce_end, rec_freq, rec_interval, rec_weekdays, rec_month_day,
                         rec_starts_on, rec_ends_on, rec_carry_over, weekly_target_minutes, steps,
-                        modified_at, deleted, dismiss_delay_seconds)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)
+                        modified_at, deleted, dismiss_delay_seconds, jira_issue_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23)
      ON CONFLICT (id) DO UPDATE
         SET title = EXCLUDED.title,
             type = EXCLUDED.type,
@@ -129,6 +131,7 @@ export async function upsertTodo(
             rec_carry_over = EXCLUDED.rec_carry_over,
             weekly_target_minutes = EXCLUDED.weekly_target_minutes,
             steps = EXCLUDED.steps,
+            jira_issue_id = EXCLUDED.jira_issue_id,
             modified_at = EXCLUDED.modified_at,
             deleted = EXCLUDED.deleted,
             version = nextval('change_seq')
@@ -157,6 +160,7 @@ export async function upsertTodo(
       input.modifiedAt,
       input.deleted ?? false,
       input.dismissDelaySeconds ?? null,
+      input.jiraIssueId ?? null,
     ],
   )
   if (written.rows[0]) return { applied: true, todo: toTodo(written.rows[0]) }
