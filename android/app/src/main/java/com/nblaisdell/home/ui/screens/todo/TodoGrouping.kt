@@ -1,5 +1,7 @@
 package com.nblaisdell.home.ui.screens.todo
 
+import com.nblaisdell.home.data.jira.JiraStatusCategory
+import com.nblaisdell.home.data.local.JiraIssueEntity
 import com.nblaisdell.home.data.local.TodoEntity
 import com.nblaisdell.home.data.local.TodoOccurrenceEntity
 import com.nblaisdell.home.data.todo.OccurrenceStatus
@@ -80,13 +82,17 @@ internal fun dueLabel(instance: TodoInstance, today: LocalDate): String? {
     return listOfNotNull(dayText, time).joinToString(" ").ifEmpty { null }
 }
 
-/** Second line of a row: when, how it repeats, how long, and checklist progress. */
-internal fun rowDetails(instance: TodoInstance, today: LocalDate): String? {
+/**
+ * Second line of a row: when, how it repeats, how long, and checklist progress. A finished to-do
+ * also says when its [jiraIssue] is closed, since that may be what completed it (HOME-92).
+ */
+internal fun rowDetails(instance: TodoInstance, today: LocalDate, jiraIssue: JiraIssueEntity? = null): String? {
     val steps = instance.todo.steps
     return listOfNotNull(
         dueLabel(instance, today),
         instance.todo.recurrence?.describe(),
         instance.minutes?.let(::formatMinutes),
         if (steps.isNotEmpty()) "${instance.checkedStepIds.size}/${steps.size} steps" else null,
+        if (instance.isDone && jiraIssue?.statusCategory == JiraStatusCategory.DONE) "Closed in Jira" else null,
     ).joinToString(" · ").ifEmpty { null }
 }

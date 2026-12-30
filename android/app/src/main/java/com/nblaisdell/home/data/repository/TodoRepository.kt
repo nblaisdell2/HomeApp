@@ -25,6 +25,9 @@ import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/** The longest title the API accepts. */
+const val TODO_TITLE_MAX = 200
+
 /** What the add/edit sheet produces (HOME-20, HOME-21). Blank optional text is stored as null. */
 data class TodoDraft(
     val title: String,
@@ -88,7 +91,7 @@ class TodoRepository @Inject constructor(
 
     suspend fun add(draft: TodoDraft): String {
         val id = UUID.randomUUID().toString()
-        todoDao.upsert(TodoEntity(id = id, title = draft.title.trim(), type = draft.type, modifiedAt = today.millis()).apply(draft))
+        todoDao.upsert(TodoEntity(id = id, title = draft.title.trim(), type = draft.type, modifiedAt = today.millis()).withDraft(draft))
         syncScheduler.requestSync()
         return id
     }
@@ -101,7 +104,7 @@ class TodoRepository @Inject constructor(
     suspend fun update(id: String, draft: TodoDraft) {
         transaction {
             val existing = todoDao.getById(id) ?: return@transaction
-            val updated = existing.apply(draft).copy(
+            val updated = existing.withDraft(draft).copy(
                 modifiedAt = nextModifiedAt(existing.modifiedAt),
                 pendingSync = true,
             )
@@ -219,24 +222,25 @@ class TodoRepository @Inject constructor(
         }
         syncScheduler.requestSync()
     }
+}
 
-    private fun TodoEntity.apply(draft: TodoDraft): TodoEntity {
-        val recurring = draft.recurrence != null
-        return copy(
-            title = draft.title.trim(),
-            type = draft.type,
-            notes = draft.notes?.trim()?.ifEmpty { null },
-            dueDate = if (recurring) null else draft.dueDate,
-            dueTime = draft.dueTime,
-            estimateMinutes = draft.estimateMinutes?.takeIf { it > 0 },
-            enforcement = draft.enforcement,
-            // Only blocking uses a window (HOME-24); alarms and reminders ring at the due time.
-            enforceStart = draft.enforceStart.takeIf { draft.enforceEnd != null && draft.enforcement == Enforcement.BLOCKING },
-            enforceEnd = draft.enforceEnd.takeIf { draft.enforceStart != null && draft.enforcement == Enforcement.BLOCKING },
-            dismissDelaySeconds = draft.dismissDelaySeconds?.takeIf { draft.enforcement == Enforcement.ALARM },
-            weeklyTargetMinutes = if (recurring) draft.weeklyTargetMinutes?.takeIf { it > 0 } else null,
-            steps = draft.steps.map { it.copy(title = it.title.trim()) }.filter { it.title.isNotEmpty() },
-            pendingSync = true,
-        ).withRecurrence(draft.recurrence)
-    }
+/** Copy with everything the sheet sets, marked for upload. The Jira link is left as it is. */
+internal fun TodoEntity.withDraft(draft: TodoDraft): TodoEntity {
+    val recurring = draft.recurrence != null
+    return copy(
+        title = draft.title.trim(),
+        type = draft.type,
+        notes = draft.notes?.trim()?.ifEmpty { null },
+        dueDate = if (recurring) null else draft.dueDate,
+        dueTime = draft.dueTime,
+        estimateMinutes = draft.estimateMinutes?.takeIf { it > 0 },
+        enforcement = draft.enforcement,
+        // Only blocking uses a window (HOME-24); alarms and reminders ring at the due time.
+        enforceStart = draft.enforceStart.takeIf { draft.enforceEnd != null && draft.enforcement == Enforcement.BLOCKING },
+        enforceEnd = draft.enforceEnd.takeIf { draft.enforceStart != null && draft.enforcement == Enforcement.BLOCKING },
+        dismissDelaySeconds = draft.dismissDelaySeconds?.takeIf { draft.enforcement == Enforcement.ALARM },
+        weeklyTargetMinutes = if (recurring) draft.weeklyTargetMinutes?.takeIf { it > 0 } else null,
+        steps = draft.steps.map { it.copy(title = it.title.trim()) }.filter { it.title.isNotEmpty() },
+        pendingSync = true,
+    ).withRecurrence(draft.recurrence)
 }

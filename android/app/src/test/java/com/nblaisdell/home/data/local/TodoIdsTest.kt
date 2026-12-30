@@ -30,6 +30,11 @@ class TodoIdsTest {
     }
 
     @Test
+    fun `ids of to-dos made from Jira issues are pinned`() {
+        assertEquals("f58dba8e-2e50-32ad-aae7-1f77392d747f", TodoIds.forJiraIssue("12632"))
+    }
+
+    @Test
     fun `time budget ids are pinned`() {
         assertEquals("9a302f8c-0d41-3058-97e4-49c75e771ba1", TodoIds.timeBudget(BudgetScope.WEEKDAY, "1"))
     }

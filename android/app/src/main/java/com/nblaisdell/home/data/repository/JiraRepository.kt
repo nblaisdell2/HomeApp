@@ -4,6 +4,7 @@ import com.nblaisdell.home.data.jira.JiraChoiceKind
 import com.nblaisdell.home.data.local.JiraChoiceDao
 import com.nblaisdell.home.data.local.JiraChoiceEntity
 import com.nblaisdell.home.data.local.JiraDao
+import com.nblaisdell.home.data.local.JiraIssueEntity
 import com.nblaisdell.home.data.local.JiraProjectSummary
 import com.nblaisdell.home.data.local.JiraStatusEntity
 import com.nblaisdell.home.data.local.TransactionRunner
@@ -37,6 +38,17 @@ class JiraRepository @Inject constructor(
 
     /** Every project, A to Z, active or not. */
     val projects: Flow<List<JiraProjectSummary>> = dao.observeProjects()
+
+    /** Every issue in an active project (HOME-92). */
+    val activeIssues: Flow<List<JiraIssueEntity>> = dao.observeActiveIssues()
+
+    /** Ids of the epics I'm working on. */
+    val workingEpics: Flow<List<String>> = dao.observeWorkingEpics()
+
+    /** The issues that live to-dos were made from. */
+    val linkedIssues: Flow<List<JiraIssueEntity>> = dao.observeLinkedIssues()
+
+    fun issue(id: String): Flow<JiraIssueEntity?> = dao.observeIssue(id)
 
     /**
      * Switches a project on or off (HOME-91). Once that uploads, the server reads Jira right away

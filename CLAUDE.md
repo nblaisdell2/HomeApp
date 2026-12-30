@@ -21,6 +21,10 @@ client generator). Jira project HOME; README.md covers setup and commands.
 - Jira tables (`jira_projects`, `jira_issues`) are server-owned: only `api/src/plugins/jira.ts` writes
   them, from a complete read of Jira, and devices pull them with `CursorPull` (no push). My choices
   live in `jira_choices`, a normal synced table. Tests use `api/test/fake-jira.ts`, never a real token.
+- To-dos made from Jira issues (`jiraIssueId`) never repeat, and there is one per issue: its id comes from
+  `TodoIds.forJiraIssue`. When an issue closes, the server completes its to-do during the refresh
+  (`jira-todos.repository.ts`), the only place the server writes `todo_occurrences` itself. It derives
+  the row's id with `api/src/lib/todo-ids.ts`, which must match `TodoIds.occurrence` on Android.
 - Room schema changes need a `Migration` in `data/local/Migrations.kt` and a `MigrationTest` case
   (`./gradlew :app:connectedDebugAndroidTest` with an emulator running).
 - Generated client: `com.nblaisdell.home.data.remote.generated.*` under `app/build/generated`.

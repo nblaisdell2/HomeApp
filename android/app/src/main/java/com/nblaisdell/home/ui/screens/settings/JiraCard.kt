@@ -182,18 +182,20 @@ internal fun jiraStatusText(status: JiraStatusEntity?, projectCount: Int, zone: 
 }
 
 /** The line under a project's name: its key and, when it's on, its open issues or why there are none yet. */
-internal fun jiraProjectText(project: JiraProjectSummary, status: JiraStatusEntity): String {
-    if (!project.active) return project.key
-    val readSinceChosen = (status.lastSuccessAt ?: 0) >= (project.chosenAt ?: 0)
-    val detail = when {
+internal fun jiraProjectText(project: JiraProjectSummary, status: JiraStatusEntity): String =
+    if (project.active) "${project.key} · ${jiraIssuesText(project, status)}" else project.key
+
+/** An active project's open issues, or why there are none yet. The picker shows it too (HOME-92). */
+internal fun jiraIssuesText(project: JiraProjectSummary, status: JiraStatusEntity?): String {
+    val readSinceChosen = (status?.lastSuccessAt ?: 0) >= (project.chosenAt ?: 0)
+    return when {
         project.pendingSync -> "Waiting to sync"
         project.issueCount == 0 && !readSinceChosen ->
-            if (status.problem != null) "Issues not loaded yet" else "Loading issues…"
+            if (status?.problem != null) "Issues not loaded yet" else "Loading issues…"
         project.openCount == 0 -> "No open issues"
         project.openCount == 1 -> "1 open issue"
         else -> "${project.openCount} open issues"
     }
-    return "${project.key} · $detail"
 }
 
 private const val SUGGESTED_ACTIVE_PROJECTS = 3

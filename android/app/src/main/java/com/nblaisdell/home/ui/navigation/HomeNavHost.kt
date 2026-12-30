@@ -20,6 +20,7 @@ import com.nblaisdell.home.ui.screens.alarms.AlarmsScreen
 import com.nblaisdell.home.ui.screens.calendar.CalendarScreen
 import com.nblaisdell.home.ui.screens.home.HomeScreen
 import com.nblaisdell.home.ui.screens.hours.AvailableHoursScreen
+import com.nblaisdell.home.ui.screens.jira.JiraPickerScreen
 import com.nblaisdell.home.ui.screens.placeholder.PlaceholderScreen
 import com.nblaisdell.home.ui.screens.settings.SettingsScreen
 import com.nblaisdell.home.ui.screens.shopping.ShoppingScreen
@@ -87,6 +88,7 @@ fun HomeNavHost(
                 TodoScreen(
                     onOpenHours = { navController.navigate(AvailableHoursRoute) },
                     onOpenAlarms = { navController.navigate(AlarmsRoute) },
+                    onAddFromJira = { navController.navigate(JiraPickerRoute) },
                     onOpenReview = { monday -> navController.navigate(WeeklyReviewRoute(monday.toString())) },
                 )
             }
@@ -103,6 +105,7 @@ fun HomeNavHost(
                     },
                 )
             }
+            composable<JiraPickerRoute> { JiraPickerScreen(onBack = { navController.popBackStack() }) }
             composable<AlarmsRoute> { AlarmsScreen(onBack = { navController.popBackStack() }) }
             composable<AvailableHoursRoute> { AvailableHoursScreen(onBack = { navController.popBackStack() }) }
             composable<CalendarRoute> { CalendarScreen() }

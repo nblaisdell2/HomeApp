@@ -1,5 +1,7 @@
 package com.nblaisdell.home.ui.screens.todo
 
+import com.nblaisdell.home.data.jira.JiraStatusCategory
+import com.nblaisdell.home.data.local.JiraIssueEntity
 import com.nblaisdell.home.data.local.TodoEntity
 import com.nblaisdell.home.data.local.TodoIds
 import com.nblaisdell.home.data.local.TodoOccurrenceEntity
@@ -91,5 +93,19 @@ class TodoGroupingTest {
         )
         assertEquals("Overdue · Wed, Nov 25", dueLabel(TodoInstance(todo("x"), today.minusDays(3), null), today))
         assertEquals("Tomorrow", dueLabel(TodoInstance(todo("x"), today.plusDays(1), null), today))
+    }
+
+    @Test
+    fun `a finished row says when its Jira issue is closed`() {
+        fun issue(category: JiraStatusCategory) = JiraIssueEntity(
+            id = "1", projectId = "1", key = "HOME-92", title = "t", type = "Story", hierarchyLevel = 0,
+            status = "s", statusCategory = category, url = "",
+        )
+        val row = TodoOccurrenceEntity(TodoIds.occurrence("x", null), "x", status = OccurrenceStatus.DONE, modifiedAt = 1)
+        val done = TodoInstance(todo("x"), null, row)
+        val open = TodoInstance(todo("x"), null, null)
+        assertEquals("Closed in Jira", rowDetails(done, today, issue(JiraStatusCategory.DONE)))
+        assertEquals(null, rowDetails(done, today, issue(JiraStatusCategory.TODO)))
+        assertEquals(null, rowDetails(open, today, issue(JiraStatusCategory.DONE)))
     }
 }

@@ -24,6 +24,7 @@ import com.nblaisdell.home.data.remote.generated.model.JiraIssueChanges
 import com.nblaisdell.home.data.remote.generated.model.JiraProject
 import com.nblaisdell.home.data.remote.generated.model.JiraProjectChanges
 import com.nblaisdell.home.data.remote.generated.model.JiraStatus
+import com.nblaisdell.home.data.todo.TodoType
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
@@ -199,6 +200,12 @@ class JiraSyncTest {
         override suspend fun upsertIssue(issue: JiraIssueEntity) { issues[issue.id] = issue }
         override suspend fun putStatus(status: JiraStatusEntity) { this.status = status }
         override fun observeProjects(): Flow<List<JiraProjectSummary>> = flowOf(emptyList())
+        override fun observeActiveIssues(): Flow<List<JiraIssueEntity>> = flowOf(emptyList())
+        override fun observeLinkedIssues(): Flow<List<JiraIssueEntity>> = flowOf(emptyList())
+        override fun observeIssue(id: String): Flow<JiraIssueEntity?> = flowOf(issues[id])
+        override suspend fun getIssue(id: String) = issues[id]
+        override fun observeWorkingEpics(): Flow<List<String>> = flowOf(emptyList())
+        override suspend fun lastTodoType(projectId: String): TodoType? = null
         override fun observeStatus(): Flow<JiraStatusEntity?> = flowOf(status)
     }
 

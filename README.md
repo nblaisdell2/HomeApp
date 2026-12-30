@@ -177,6 +177,10 @@ everything else works, and Jira shows as not connected.
 Jira is read every 15 minutes, on **Refresh now**, and when a project is switched on or off. Issues
 are read only for active projects, plus any issue a to-do links to.
 
+To-do → **Jira** (shown once a project is on) lists the open issues to add as to-dos. When an issue
+is closed in Jira, the next refresh completes its to-do; reopen it and it stays open. Completing a
+to-do doesn't change Jira.
+
 ## Changing the API
 
 1. Edit the route or schema in `api/src`, then run `npm test`.
