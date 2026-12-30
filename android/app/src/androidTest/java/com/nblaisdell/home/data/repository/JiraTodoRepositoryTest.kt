@@ -89,6 +89,19 @@ class JiraTodoRepositoryTest {
     }
 
     @Test
+    fun addingOneWhoseTodoLostItsLinkRestoresTheLinkAndNothingElse() = runBlocking {
+        repository.add("10", TodoDraft("Mine", TodoType.WANT, notes = "keep"))
+        val unlinked = db.todoDao().getById(todoId)!!.copy(jiraIssueId = null, serverVersion = 7, pendingSync = false)
+        db.todoDao().upsert(unlinked)
+
+        assertFalse(repository.add("10", TodoDraft("Other", TodoType.NEED)))
+        val todo = db.todoDao().getById(todoId)!!
+        assertEquals(unlinked.copy(jiraIssueId = "10", modifiedAt = todo.modifiedAt, pendingSync = true), todo)
+        assertTrue(todo.modifiedAt > unlinked.modifiedAt)
+        assertEquals(listOf("10"), db.jiraDao().observeLinkedIssues().first().map { it.id })
+    }
+
+    @Test
     fun addingAgainAfterDeletingStartsAfresh() = runBlocking {
         repository.add("10", TodoDraft("Old", TodoType.NEED, notes = "old"))
         val old = db.todoDao().getById(todoId)!!
@@ -96,6 +109,13 @@ class JiraTodoRepositoryTest {
         db.todoOccurrenceDao().upsert(TodoOccurrenceEntity(occurrenceId, todoId, status = OccurrenceStatus.DONE, modifiedAt = 5))
         db.plannedBlockDao().upsert(
             PlannedBlockEntity("block", todoId, date = LocalDate.of(2026, 12, 30), startMinute = 540, minutes = 60, modifiedAt = 5),
+        )
+        // In the saved typical week too: it would come back when filling a week from it.
+        db.plannedBlockDao().upsert(
+            PlannedBlockEntity("typical", todoId, template = true, weekday = 2, startMinute = 540, minutes = 60, modifiedAt = 5),
+        )
+        db.plannedBlockDao().upsert(
+            PlannedBlockEntity("other", "another-todo", template = true, weekday = 2, startMinute = 600, minutes = 60, modifiedAt = 5),
         )
         db.todoDao().upsert(old.copy(deleted = true, serverVersion = 7, pendingSync = false))
 
@@ -109,8 +129,11 @@ class JiraTodoRepositoryTest {
         assertTrue(todo.modifiedAt > old.modifiedAt)
         val occurrence = db.todoOccurrenceDao().getById(occurrenceId)!!
         assertTrue(occurrence.deleted && occurrence.pendingSync && occurrence.modifiedAt > 5)
-        val block = db.plannedBlockDao().getById("block")!!
-        assertTrue(block.deleted && block.pendingSync && block.modifiedAt > 5)
+        for (id in listOf("block", "typical")) {
+            val block = db.plannedBlockDao().getById(id)!!
+            assertTrue(id, block.deleted && block.pendingSync && block.modifiedAt > 5)
+        }
+        assertEquals(listOf("other"), db.plannedBlockDao().getTemplate().map { it.id })
     }
 
     @Test

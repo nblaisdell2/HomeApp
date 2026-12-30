@@ -88,10 +88,13 @@ class JiraPickerViewModel @Inject constructor(
         adding.value = null
     }
 
-    /** Saves the picked issue as a to-do; [onAdded] runs once it's on the list. */
-    fun add(issue: JiraIssueEntity, draft: TodoDraft, onAdded: () -> Unit) {
+    /**
+     * Saves the picked issue as a to-do, then calls [onResult]: true once it's on the list, false
+     * if it turned out to have a to-do already and [draft] wasn't saved.
+     */
+    fun add(issue: JiraIssueEntity, draft: TodoDraft, onResult: (Boolean) -> Unit) {
         if (draft.title.isBlank()) return
-        viewModelScope.launch { if (jiraTodos.add(issue.id, draft)) onAdded() }
+        viewModelScope.launch { onResult(jiraTodos.add(issue.id, draft)) }
     }
 
     /** Reopens the finished to-do made from [issue]; [onReopened] runs once it's open. */

@@ -125,6 +125,75 @@ describe('a to-do whose Jira issue is closed', () => {
     expect(await occurrences()).toMatchObject([{ status: 'done' }])
   })
 
+  describe('and a device sends an edit from before it knew', () => {
+    const later = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString()
+    const send = async (extra: Record<string, unknown>) => {
+      const res = await app.inject({
+        method: 'PUT',
+        url: `/v1/todo-occurrences/${oneOffOccurrenceId(todoId)}`,
+        headers,
+        payload: { todoId, status: 'open', checkedStepIds: [], modifiedAt: later(1), ...extra },
+      })
+      expect(res.statusCode).toBe(200)
+      return res.json()
+    }
+
+    it('stays done, and the device is given the completed row', async () => {
+      await putTodo()
+      await putOccurrence({ plannedDate: '2026-12-30' })
+      const [seen] = await occurrences()
+      setIssue('done')
+      await refresh()
+      const completed = await occurrences()
+
+      const result = await send({ plannedDate: '2026-12-31', baseVersion: seen.version })
+      expect(result).toEqual({ applied: false, occurrence: completed[0] })
+      expect(await occurrences()).toEqual(completed)
+    })
+
+    it('stays done when the device had no row for it at all', async () => {
+      await putTodo()
+      setIssue('done')
+      await refresh()
+      expect(await send({ plannedDate: '2026-12-31', baseVersion: 0 })).toMatchObject({ applied: false })
+      expect(await occurrences()).toMatchObject([{ status: 'done' }])
+    })
+
+    it('stays done when another device had completed it before the issue closed', async () => {
+      await putTodo()
+      await putOccurrence({})
+      const [seen] = await occurrences()
+      await putOccurrence({ status: 'done', completedAt: ago(20), modifiedAt: ago(20) })
+      setIssue('done')
+      await refresh()
+      expect(await send({ baseVersion: seen.version })).toMatchObject({ applied: false })
+      expect(await occurrences()).toMatchObject([{ status: 'done' }])
+    })
+
+    it('still reopens from a device that had seen it, and removing or completing it still works', async () => {
+      await putTodo()
+      setIssue('done')
+      await refresh()
+      const [completed] = await occurrences()
+      expect(await send({ baseVersion: completed.version })).toMatchObject({ applied: true })
+      await refresh()
+      expect(await occurrences()).toMatchObject([{ status: 'open' }])
+
+      const done = { status: 'done', completedAt: later(2), modifiedAt: later(2), baseVersion: 0 }
+      expect(await send(done)).toMatchObject({ applied: true })
+      expect(await send({ deleted: true, modifiedAt: later(3), baseVersion: 0 })).toMatchObject({ applied: true })
+    })
+
+    it('counts again once the issue is reopened', async () => {
+      await putTodo()
+      setIssue('done')
+      await refresh()
+      setIssue('new')
+      await refresh()
+      expect(await send({ baseVersion: 0 })).toMatchObject({ applied: true })
+    })
+  })
+
   it('is left alone when it was already done, and may then be reopened', async () => {
     await putTodo()
     await putOccurrence({ status: 'done', completedAt: ago(30), spentMinutes: 5 })

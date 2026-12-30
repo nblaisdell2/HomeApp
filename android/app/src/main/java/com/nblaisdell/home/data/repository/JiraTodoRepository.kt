@@ -37,15 +37,24 @@ class JiraTodoRepository @Inject constructor(
 
     /**
      * Adds [issueId] as a to-do and marks its epic as one I'm working on. False if it already has
-     * a to-do. Adding it again after deleting its to-do starts afresh: what happened to the old
-     * one, and its blocks on the plan, are removed.
+     * a to-do, which is left as it is, except that a lost link to the issue is restored (an app
+     * from before HOME-90 drops it when it edits the to-do). Adding it again after deleting its
+     * to-do starts afresh: what happened to the old one, and its blocks on the plan and in the
+     * typical week, are removed.
      */
     suspend fun add(issueId: String, draft: TodoDraft): Boolean {
+        var changed = true
         val added = transaction {
             val id = TodoIds.forJiraIssue(issueId)
             val existing = todoDao.getById(id)
-            if (existing != null && !existing.deleted) return@transaction false
             fun after(previous: Long) = maxOf(nextModifiedAt(previous), today.millis())
+            if (existing != null && !existing.deleted) {
+                changed = existing.jiraIssueId != issueId
+                if (changed) {
+                    todoDao.upsert(existing.copy(jiraIssueId = issueId, modifiedAt = after(existing.modifiedAt), pendingSync = true))
+                }
+                return@transaction false
+            }
             todoDao.upsert(
                 TodoEntity(
                     id = id,
@@ -60,7 +69,7 @@ class JiraTodoRepository @Inject constructor(
                 occurrenceDao.getForTodo(id).forEach {
                     occurrenceDao.upsert(it.copy(deleted = true, modifiedAt = after(it.modifiedAt), pendingSync = true))
                 }
-                blockDao.getForTodo(id).forEach {
+                blockDao.getAllForTodo(id).forEach {
                     blockDao.upsert(it.copy(deleted = true, modifiedAt = after(it.modifiedAt), pendingSync = true))
                 }
             }
@@ -70,7 +79,7 @@ class JiraTodoRepository @Inject constructor(
             }
             true
         }
-        if (added) syncScheduler.requestSync()
+        if (changed) syncScheduler.requestSync()
         return added
     }
 

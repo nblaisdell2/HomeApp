@@ -25,6 +25,8 @@ client generator). Jira project HOME; README.md covers setup and commands.
   `TodoIds.forJiraIssue`. When an issue closes, the server completes its to-do during the refresh
   (`jira-todos.repository.ts`), the only place the server writes `todo_occurrences` itself. It derives
   the row's id with `api/src/lib/todo-ids.ts`, which must match `TodoIds.occurrence` on Android.
+  Devices send the version they last saw (`baseVersion`), and an "open" from one that hadn't seen that
+  completion is refused even if it's newer; only a device that had seen it can reopen the to-do.
 - Room schema changes need a `Migration` in `data/local/Migrations.kt` and a `MigrationTest` case
   (`./gradlew :app:connectedDebugAndroidTest` with an emulator running).
 - Generated client: `com.nblaisdell.home.data.remote.generated.*` under `app/build/generated`.

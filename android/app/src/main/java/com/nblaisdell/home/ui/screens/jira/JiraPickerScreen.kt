@@ -80,8 +80,8 @@ data class JiraPickerActions(
     val onSearch: (String) -> Unit = {},
     val onPick: (JiraIssueEntity) -> Unit = {},
     val onStopAdding: () -> Unit = {},
-    /** Saves the to-do; the callback runs once it's on the list. */
-    val onAdd: (JiraIssueEntity, TodoDraft, () -> Unit) -> Unit = { _, _, _ -> },
+    /** Saves the to-do; the callback gets false if the issue already had one and nothing was added. */
+    val onAdd: (JiraIssueEntity, TodoDraft, (Boolean) -> Unit) -> Unit = { _, _, _ -> },
     val onReopen: (JiraIssueEntity, () -> Unit) -> Unit = { _, _ -> },
 )
 
@@ -167,7 +167,7 @@ fun JiraPickerContent(state: JiraPickerUiState, actions: JiraPickerActions) {
     state.adding?.let { (issue, draft) ->
         TodoSheet(
             onDismiss = actions.onStopAdding,
-            onSave = { saved -> actions.onAdd(issue, saved) { tell("Added ${issue.key} to your to-dos") } },
+            onSave = { saved -> actions.onAdd(issue, saved) { added -> tell(addResultText(issue.key, added)) } },
             prefill = draft,
             jiraIssueId = issue.id,
             today = state.today,
@@ -188,6 +188,9 @@ fun JiraPickerContent(state: JiraPickerUiState, actions: JiraPickerActions) {
         )
     }
 }
+
+internal fun addResultText(key: String, added: Boolean) =
+    if (added) "Added $key to your to-dos" else "$key already has a to-do, so this one wasn't saved"
 
 private fun LazyListScope.pickerProject(
     project: PickerProject,
