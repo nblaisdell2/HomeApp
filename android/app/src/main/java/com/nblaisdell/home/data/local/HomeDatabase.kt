@@ -31,7 +31,7 @@ import androidx.room.Upsert
         JiraChoiceEntity::class,
         JiraStatusEntity::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)

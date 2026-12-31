@@ -21,6 +21,9 @@ client generator). Jira project HOME; README.md covers setup and commands.
 - Jira tables (`jira_projects`, `jira_issues`) are server-owned: only `api/src/plugins/jira.ts` writes
   them, from a complete read of Jira, and devices pull them with `CursorPull` (no push). My choices
   live in `jira_choices`, a normal synced table. Tests use `api/test/fake-jira.ts`, never a real token.
+- The next-story card (`data/jira/NextStory.kt`) is worked out from the to-dos and issues each time. Only
+  the epic choice, `lastAddedAt` and `snoozedUntil` are stored (in `jira_choices`). An epic with nothing left
+  is never switched off in the data; it just stops counting as working, so new stories bring it back.
 - To-dos made from Jira issues (`jiraIssueId`) never repeat, and there is one per issue: its id comes from
   `TodoIds.forJiraIssue`. When an issue closes, the server completes its to-do during the refresh
   (`jira-todos.repository.ts`), the only place the server writes `todo_occurrences` itself. It derives

@@ -63,6 +63,15 @@ export const JiraIssueChanges = Type.Object(
 const choiceFields = {
   kind: ref(JiraChoiceKind),
   jiraId: jiraId('The chosen project or epic'),
+  lastAddedAt: Type.Optional(
+    Type.String({
+      format: 'date-time',
+      description: 'Epics only: when one of its issues was last added as a to-do; finishing one after that suggests the next',
+    }),
+  ),
+  snoozedUntil: Type.Optional(
+    Type.String({ format: 'date', description: 'Epics only: suggest nothing from it before this day ("Not now")' }),
+  ),
 }
 
 export const JiraChoice = Type.Object(

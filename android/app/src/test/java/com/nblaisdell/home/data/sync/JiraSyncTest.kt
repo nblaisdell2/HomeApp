@@ -34,6 +34,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import retrofit2.Response
+import java.time.LocalDate
 import java.util.UUID
 import com.nblaisdell.home.data.remote.generated.model.JiraProblem as RemoteProblem
 import com.nblaisdell.home.data.remote.generated.model.JiraStatusCategory as RemoteCategory
@@ -113,6 +114,20 @@ class JiraSyncTest {
     }
 
     @Test
+    fun `an epic's suggestion timing survives the trip to the server and back`() = runTest {
+        val id = JiraChoiceEntity.idFor(JiraChoiceKind.EPIC, "12629")
+        val epic = JiraChoiceEntity(
+            id, JiraChoiceKind.EPIC, "12629", modifiedAt = 2_000, pendingSync = true,
+            lastAddedAt = 1_500, snoozedUntil = LocalDate.of(2026, 12, 31),
+        )
+        choices.upsert(epic)
+        engine.sync()
+        val sent = server.choices.getValue(id)
+        assertEquals("2026-12-31", sent.snoozedUntil)
+        assertEquals(epic.copy(serverVersion = sent.version, pendingSync = false), sent.toEntity())
+    }
+
+    @Test
     fun `keeps the server's Jira status`() = runTest {
         server.status = JiraStatus(
             connected = true, lastAttemptAt = formatInstant(9_000), lastSuccessAt = formatInstant(5_000),
@@ -183,7 +198,7 @@ class JiraSyncTest {
 
         override suspend fun upsertJiraChoice(id: UUID, jiraChoiceUpsert: JiraChoiceUpsert): Response<JiraChoiceUpsertResult> {
             val u = jiraChoiceUpsert
-            val row = JiraChoice(id, u.kind, u.jiraId, u.modifiedAt, u.deleted ?: false, ++version)
+            val row = JiraChoice(id, u.kind, u.jiraId, u.modifiedAt, u.deleted ?: false, ++version, u.lastAddedAt, u.snoozedUntil)
             choices[id.toString()] = row
             return Response.success(JiraChoiceUpsertResult(true, row))
         }
@@ -204,7 +219,7 @@ class JiraSyncTest {
         override fun observeLinkedIssues(): Flow<List<JiraIssueEntity>> = flowOf(emptyList())
         override fun observeIssue(id: String): Flow<JiraIssueEntity?> = flowOf(issues[id])
         override suspend fun getIssue(id: String) = issues[id]
-        override fun observeWorkingEpics(): Flow<List<String>> = flowOf(emptyList())
+        override fun observeEpicChoices(): Flow<List<JiraChoiceEntity>> = flowOf(emptyList())
         override suspend fun lastTodoType(projectId: String): TodoType? = null
         override fun observeStatus(): Flow<JiraStatusEntity?> = flowOf(status)
     }

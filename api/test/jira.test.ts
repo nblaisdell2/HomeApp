@@ -319,6 +319,20 @@ describe('PUT /v1/jira/choices/:id', () => {
     expect((await get('choices')).choices).toMatchObject([{ kind: 'epic', jiraId: '100' }])
   })
 
+  it("keeps when an epic's next story may be suggested, until a later edit clears it", async () => {
+    const id = randomUUID()
+    const epic = project({ kind: 'epic', jiraId: '100' })
+    const timing = { lastAddedAt: at(1), snoozedUntil: '2026-12-31' }
+    expect((await put(id, { ...epic, ...timing })).json()).toMatchObject({ applied: true, choice: timing })
+    expect((await get('choices')).choices).toMatchObject([timing])
+
+    // An app that sends null, or leaves them out, clears them.
+    const cleared = (await put(id, { ...epic, lastAddedAt: null, modifiedAt: at(2) })).json()
+    expect(cleared.applied).toBe(true)
+    expect(cleared.choice).not.toHaveProperty('lastAddedAt')
+    expect(cleared.choice).not.toHaveProperty('snoozedUntil')
+  })
+
   it('ignores an older edit, and a refresh never changes a choice', async () => {
     const id = randomUUID()
     await put(id, project({ modifiedAt: at(5), deleted: true }))
@@ -333,6 +347,7 @@ describe('PUT /v1/jira/choices/:id', () => {
     ['an unknown kind', project({ kind: 'sprint' })],
     ['a key instead of an id', project({ jiraId: 'HOME' })],
     ['no id', project({ jiraId: undefined })],
+    ['a snooze that is not a day', project({ kind: 'epic', snoozedUntil: 'tomorrow' })],
   ])('rejects %s', async (_name, body) => {
     expect((await put(randomUUID(), body)).statusCode).toBe(400)
   })

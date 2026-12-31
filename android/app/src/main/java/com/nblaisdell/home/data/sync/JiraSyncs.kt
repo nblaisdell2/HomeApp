@@ -18,6 +18,7 @@ import com.nblaisdell.home.data.remote.generated.model.JiraChoiceUpsert
 import com.nblaisdell.home.data.remote.generated.model.JiraIssue
 import com.nblaisdell.home.data.remote.generated.model.JiraProject
 import com.nblaisdell.home.data.remote.generated.model.JiraStatus
+import java.time.LocalDate
 import java.util.UUID
 import com.nblaisdell.home.data.remote.generated.model.JiraChoiceKind as RemoteChoiceKind
 
@@ -116,6 +117,8 @@ internal fun JiraChoiceEntity.toUpsert() = JiraChoiceUpsert(
     jiraId = jiraId,
     modifiedAt = formatInstant(modifiedAt),
     deleted = deleted,
+    lastAddedAt = lastAddedAt?.let(::formatInstant),
+    snoozedUntil = snoozedUntil?.toString(),
 )
 
 internal fun JiraChoice.toEntity() = JiraChoiceEntity(
@@ -126,6 +129,8 @@ internal fun JiraChoice.toEntity() = JiraChoiceEntity(
     deleted = deleted,
     serverVersion = version,
     pendingSync = false,
+    lastAddedAt = lastAddedAt?.let(::parseInstant),
+    snoozedUntil = snoozedUntil?.let(LocalDate::parse),
 )
 
 internal fun JiraStatus.toEntity() = JiraStatusEntity(

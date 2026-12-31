@@ -1659,6 +1659,16 @@
             "pattern": "^[0-9]{1,20}$",
             "description": "The chosen project or epic"
           },
+          "lastAddedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Epics only: when one of its issues was last added as a to-do; finishing one after that suggests the next"
+          },
+          "snoozedUntil": {
+            "type": "string",
+            "format": "date",
+            "description": "Epics only: suggest nothing from it before this day (\"Not now\")"
+          },
           "modifiedAt": {
             "type": "string",
             "format": "date-time",
@@ -1690,6 +1700,16 @@
             "type": "string",
             "pattern": "^[0-9]{1,20}$",
             "description": "The chosen project or epic"
+          },
+          "lastAddedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Epics only: when one of its issues was last added as a to-do; finishing one after that suggests the next"
+          },
+          "snoozedUntil": {
+            "type": "string",
+            "format": "date",
+            "description": "Epics only: suggest nothing from it before this day (\"Not now\")"
           },
           "modifiedAt": {
             "type": "string",

@@ -88,7 +88,7 @@ fun HomeNavHost(
                 TodoScreen(
                     onOpenHours = { navController.navigate(AvailableHoursRoute) },
                     onOpenAlarms = { navController.navigate(AlarmsRoute) },
-                    onAddFromJira = { navController.navigate(JiraPickerRoute) },
+                    onAddFromJira = { epicId -> navController.navigate(JiraPickerRoute(epicId)) },
                     onOpenReview = { monday -> navController.navigate(WeeklyReviewRoute(monday.toString())) },
                 )
             }

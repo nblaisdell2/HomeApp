@@ -16,6 +16,7 @@ import com.nblaisdell.home.data.sync.SyncScheduler
 import com.nblaisdell.home.data.sync.toEntity
 import kotlinx.coroutines.flow.Flow
 import java.io.IOException
+import java.time.LocalDate
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -42,8 +43,8 @@ class JiraRepository @Inject constructor(
     /** Every issue in an active project (HOME-92). */
     val activeIssues: Flow<List<JiraIssueEntity>> = dao.observeActiveIssues()
 
-    /** Ids of the epics I'm working on. */
-    val workingEpics: Flow<List<String>> = dao.observeWorkingEpics()
+    /** The epics I chose to work on, including any with nothing left to do (HOME-93). */
+    val epicChoices: Flow<List<JiraChoiceEntity>> = dao.observeEpicChoices()
 
     /** The issues that live to-dos were made from. */
     val linkedIssues: Flow<List<JiraIssueEntity>> = dao.observeLinkedIssues()
@@ -55,10 +56,21 @@ class JiraRepository @Inject constructor(
      * and its change event brings the issues here. Off removes them again, except those a to-do
      * links to. The project's epic choices are left alone, so they pick up again when it's back on.
      */
-    suspend fun setProjectActive(projectId: String, active: Boolean) {
+    suspend fun setProjectActive(projectId: String, active: Boolean) =
+        change(JiraChoiceKind.PROJECT, projectId) { nextChoice(it, JiraChoiceKind.PROJECT, projectId, active) }
+
+    /** Starts or stops working on an epic (HOME-93). Its to-dos stay either way. */
+    suspend fun setWorkingOnEpic(epicId: String, working: Boolean) =
+        change(JiraChoiceKind.EPIC, epicId) { nextChoice(it, JiraChoiceKind.EPIC, epicId, working) }
+
+    /** Suggests nothing from this epic before [until], on either device; null suggests again right away. */
+    suspend fun snoozeEpic(epicId: String, until: LocalDate?) =
+        change(JiraChoiceKind.EPIC, epicId) { snoozed(it, until) }
+
+    /** Saves what [next] makes of the current choice, unless that's null. */
+    private suspend fun change(kind: JiraChoiceKind, jiraId: String, next: (JiraChoiceEntity?) -> JiraChoiceEntity?) {
         val changed = transaction {
-            val current = choiceDao.getById(JiraChoiceEntity.idFor(JiraChoiceKind.PROJECT, projectId))
-            nextChoice(current, JiraChoiceKind.PROJECT, projectId, active)?.also { choiceDao.upsert(it) } != null
+            next(choiceDao.getById(JiraChoiceEntity.idFor(kind, jiraId)))?.also { choiceDao.upsert(it) } != null
         }
         if (changed) syncScheduler.requestSync()
     }
@@ -87,6 +99,25 @@ internal fun nextChoice(
 ): JiraChoiceEntity? {
     val isChosen = current != null && !current.deleted
     if (isChosen == chosen) return null
-    val row = current ?: JiraChoiceEntity(JiraChoiceEntity.idFor(kind, jiraId), kind, jiraId, modifiedAt = 0)
-    return row.copy(modifiedAt = nextModifiedAt(row.modifiedAt), deleted = !chosen, pendingSync = true)
+    val row = current ?: newChoice(kind, jiraId)
+    return row.copy(modifiedAt = nextModifiedAt(row.modifiedAt), deleted = !chosen, snoozedUntil = null, pendingSync = true)
 }
+
+/**
+ * The row that records adding one of an epic's issues at [at] (HOME-93): I'm working on the epic,
+ * and the next story can wait until I finish something again.
+ */
+internal fun epicAddedTo(current: JiraChoiceEntity?, epicId: String, at: Long): JiraChoiceEntity {
+    val row = current ?: newChoice(JiraChoiceKind.EPIC, epicId)
+    return row.copy(
+        modifiedAt = nextModifiedAt(row.modifiedAt), deleted = false, lastAddedAt = at, snoozedUntil = null, pendingSync = true,
+    )
+}
+
+/** The row that puts off an epic's suggestions, or null when I'm not working on it or nothing changes. */
+internal fun snoozed(current: JiraChoiceEntity?, until: LocalDate?): JiraChoiceEntity? =
+    current?.takeIf { !it.deleted && it.snoozedUntil != until }
+        ?.copy(modifiedAt = nextModifiedAt(current.modifiedAt), snoozedUntil = until, pendingSync = true)
+
+private fun newChoice(kind: JiraChoiceKind, jiraId: String) =
+    JiraChoiceEntity(JiraChoiceEntity.idFor(kind, jiraId), kind, jiraId, modifiedAt = 0)

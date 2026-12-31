@@ -31,23 +31,31 @@ data class PickerIssue(
 }
 
 /** An epic and its issues; [epic] is null for the issues without one. */
-data class PickerEpic(val epic: JiraIssueEntity?, val working: Boolean, val issues: List<PickerIssue>)
+data class PickerEpic(
+    val epic: JiraIssueEntity?,
+    val working: Boolean,
+    val issues: List<PickerIssue>,
+    /** I'm not working on it, and it has something left to work on (HOME-93). */
+    val canStart: Boolean = false,
+)
 
 data class PickerProject(val project: JiraProjectSummary, val epics: List<PickerEpic>)
 
-private val BACKLOG_ORDER = compareBy<JiraIssueEntity, String?>(nullsLast()) { it.rank }.thenBy { it.id }
+internal val BACKLOG_ORDER = compareBy<JiraIssueEntity, String?>(nullsLast()) { it.rank }.thenBy { it.id }
 
 /**
  * Groups [issues] for the picker. A blank [query] shows everything, including projects with
  * nothing to add. Otherwise every word must be in an issue's key or title: a matching story keeps
- * all its subtasks, and a matching subtask brings its story along.
+ * all its subtasks, and a matching subtask brings its story along. With [onlyEpic], just that
+ * epic's issues are here (HOME-93).
  */
 fun jiraPicker(
     projects: List<JiraProjectSummary>,
     issues: Collection<JiraIssueEntity>,
-    workingEpics: Set<String>,
+    epics: Collection<EpicProgress>,
     states: Map<String, PickState>,
     query: String = "",
+    onlyEpic: String? = null,
 ): List<PickerProject> {
     val words = query.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
     fun matches(issue: JiraIssueEntity) =
@@ -55,6 +63,7 @@ fun jiraPicker(
 
     fun pick(issue: JiraIssueEntity) = PickerIssue(issue, states[issue.id] ?: PickState.AVAILABLE)
 
+    val progress = epics.associateBy { it.epic.id }
     val live = issues.filter { !it.deleted }
     val byId = live.associateBy { it.id }
     val (subtasks, stories) = live.filter { it.hierarchyLevel <= 0 }.partition { it.hierarchyLevel < 0 && it.parentId in byId }
@@ -72,18 +81,21 @@ fun jiraPicker(
         return pick(story).copy(subtasks = shown.map(::pick), expanded = closed || !storyMatches)
     }
 
-    val rowsByProject = stories.sortedWith(BACKLOG_ORDER).mapNotNull(::row).groupBy { it.issue.projectId }
+    val rowsByProject = stories.filter { onlyEpic == null || it.parentId == onlyEpic }.sortedWith(BACKLOG_ORDER).mapNotNull(::row).groupBy { it.issue.projectId }
     return projects.filter { it.active }.mapNotNull { project ->
         val rows = rowsByProject[project.id].orEmpty()
-        if (rows.isEmpty() && words.isNotEmpty()) return@mapNotNull null
-        val epics = rows.groupBy { row -> row.issue.parentId?.let(byId::get)?.takeIf { it.hierarchyLevel > 0 } }
-            .map { (epic, inEpic) -> PickerEpic(epic, working = epic != null && epic.id in workingEpics, inEpic) }
+        if (rows.isEmpty() && (words.isNotEmpty() || onlyEpic != null)) return@mapNotNull null
+        val inProject = rows.groupBy { row -> row.issue.parentId?.let(byId::get)?.takeIf { it.hierarchyLevel > 0 } }
+            .map { (epic, inEpic) ->
+                val state = epic?.let { progress[it.id] }
+                PickerEpic(epic, state?.working == true, inEpic, canStart = state != null && state.choice == null && state.hasMore)
+            }
             .sortedWith(
                 compareBy<PickerEpic> { it.epic == null }
                     .thenByDescending { it.working }
                     .thenBy(nullsLast(BACKLOG_ORDER)) { it.epic },
             )
-        PickerProject(project, epics)
+        PickerProject(project, inProject)
     }
 }
 

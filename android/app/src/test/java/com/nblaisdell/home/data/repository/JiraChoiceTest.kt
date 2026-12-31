@@ -8,6 +8,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDate
 
 class JiraChoiceTest {
     @Test
@@ -32,6 +33,35 @@ class JiraChoiceTest {
 
         val onAgain = nextChoice(off, PROJECT, "10137", chosen = true)!!
         assertEquals(on.copy(modifiedAt = ahead + 2, pendingSync = true), onAgain)
+    }
+
+    @Test
+    fun `adding an issue starts its epic, and ends a snooze`() {
+        val new = epicAddedTo(null, "12629", at = 5_000)
+        assertEquals(JiraChoiceEntity.idFor(EPIC, "12629"), new.id)
+        assertEquals(5_000L, new.lastAddedAt)
+        assertTrue(new.pendingSync)
+
+        val stopped = new.copy(deleted = true, snoozedUntil = LocalDate.of(2026, 12, 31), serverVersion = 7)
+        val again = epicAddedTo(stopped, "12629", at = 9_000)
+        assertEquals(stopped.copy(deleted = false, snoozedUntil = null, lastAddedAt = 9_000, modifiedAt = again.modifiedAt), again)
+        assertTrue(again.modifiedAt > stopped.modifiedAt)
+    }
+
+    @Test
+    fun `not now is kept only for an epic I'm working on`() {
+        val day = LocalDate.of(2026, 12, 31)
+        val epic = nextChoice(null, EPIC, "12629", chosen = true)!!.copy(pendingSync = false)
+        val later = snoozed(epic, day)!!
+        assertEquals(day, later.snoozedUntil)
+        assertTrue(later.pendingSync && later.modifiedAt > epic.modifiedAt)
+        assertNull(snoozed(later, day))
+        assertNull(snoozed(later, null)!!.snoozedUntil)
+        assertNull(snoozed(epic.copy(deleted = true), day))
+        assertNull(snoozed(null, day))
+        // Stopping and starting again forgets it, so the epic suggests something right away.
+        val stopped = nextChoice(later, EPIC, "12629", chosen = false)!!
+        assertNull(nextChoice(stopped, EPIC, "12629", chosen = true)!!.snoozedUntil)
     }
 
     @Test

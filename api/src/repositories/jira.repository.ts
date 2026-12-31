@@ -34,6 +34,8 @@ interface ChoiceRow {
   id: string
   kind: JiraChoice['kind']
   jira_id: string
+  last_added_at: Date | null
+  snoozed_until: string | null
   modified_at: Date
   deleted: boolean
   version: number
@@ -42,7 +44,7 @@ interface ChoiceRow {
 const PROJECT_COLUMNS = 'id, key, name, url, deleted, version'
 const ISSUE_COLUMNS =
   'id, project_id, key, title, type, hierarchy_level, status, status_category, parent_id, rank, url, deleted, version'
-const CHOICE_COLUMNS = 'id, kind, jira_id, modified_at, deleted, version'
+const CHOICE_COLUMNS = 'id, kind, jira_id, last_added_at, snoozed_until, modified_at, deleted, version'
 
 const toIssue = (r: IssueRow): JiraIssue => ({
   id: r.id,
@@ -64,6 +66,8 @@ const toChoice = (r: ChoiceRow): JiraChoice => ({
   id: r.id,
   kind: r.kind,
   jiraId: r.jira_id,
+  ...(r.last_added_at != null ? { lastAddedAt: r.last_added_at.toISOString() } : {}),
+  ...(r.snoozed_until != null ? { snoozedUntil: r.snoozed_until } : {}),
   modifiedAt: r.modified_at.toISOString(),
   deleted: r.deleted,
   version: r.version,
@@ -109,17 +113,27 @@ export async function upsertChoice(
   await client.query('SELECT pg_advisory_xact_lock($1)', [CHANGE_LOCK_KEY])
 
   const written = await client.query<ChoiceRow>(
-    `INSERT INTO jira_choices (id, kind, jira_id, modified_at, deleted)
-     VALUES ($1, $2, $3, $4, $5)
+    `INSERT INTO jira_choices (id, kind, jira_id, modified_at, deleted, last_added_at, snoozed_until)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)
      ON CONFLICT (id) DO UPDATE
         SET kind = EXCLUDED.kind,
             jira_id = EXCLUDED.jira_id,
+            last_added_at = EXCLUDED.last_added_at,
+            snoozed_until = EXCLUDED.snoozed_until,
             modified_at = EXCLUDED.modified_at,
             deleted = EXCLUDED.deleted,
             version = nextval('change_seq')
       WHERE jira_choices.modified_at < EXCLUDED.modified_at
      RETURNING ${CHOICE_COLUMNS}`,
-    [id, input.kind, input.jiraId, input.modifiedAt, input.deleted ?? false],
+    [
+      id,
+      input.kind,
+      input.jiraId,
+      input.modifiedAt,
+      input.deleted ?? false,
+      input.lastAddedAt ?? null,
+      input.snoozedUntil ?? null,
+    ],
   )
   if (written.rows[0]) return { applied: true, choice: toChoice(written.rows[0]) }
 

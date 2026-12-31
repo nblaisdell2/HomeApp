@@ -3,6 +3,7 @@ package com.nblaisdell.home.data.jira
 import com.nblaisdell.home.data.jira.JiraStatusCategory.DONE
 import com.nblaisdell.home.data.jira.JiraStatusCategory.IN_PROGRESS
 import com.nblaisdell.home.data.jira.JiraStatusCategory.TODO
+import com.nblaisdell.home.data.local.JiraChoiceEntity
 import com.nblaisdell.home.data.local.JiraIssueEntity
 import com.nblaisdell.home.data.local.JiraProjectSummary
 import com.nblaisdell.home.data.local.TodoEntity
@@ -30,8 +31,12 @@ class JiraPickerTest {
 
     private fun picker(
         vararg issues: JiraIssueEntity, query: String = "", working: Set<String> = emptySet(),
-        states: Map<String, PickState> = emptyMap(), projects: List<JiraProjectSummary> = listOf(home, pulse),
-    ) = jiraPicker(projects, issues.toList(), working, states, query)
+        states: Map<String, PickState> = emptyMap(), projects: List<JiraProjectSummary> = listOf(home, pulse), onlyEpic: String? = null,
+    ): List<PickerProject> {
+        val choices = working.map { JiraChoiceEntity(it, JiraChoiceKind.EPIC, it, modifiedAt = 1) }
+        val epics = epicProgress(issues.toList(), choices, emptyList(), emptyList())
+        return jiraPicker(projects, issues.toList(), epics, states, query, onlyEpic)
+    }
 
     /** "epic: story, story(subtask subtask)" per epic of the first project. */
     private fun List<PickerProject>.outline() = first().epics.map { epic ->
@@ -49,6 +54,20 @@ class JiraPickerTest {
         )
         assertEquals(listOf("c: 41", "a: 11", "b: 21, 22", "null: 30"), result.outline())
         assertEquals(listOf(true, false, false, false), result.first().epics.map { it.working })
+        assertEquals(listOf(false, true, true, false), result.first().epics.map { it.canStart })
+    }
+
+    @Test
+    fun `one epic can be shown alone, and searched`() {
+        val issues = arrayOf(
+            issue("a", level = 1), issue("b", level = 1), issue("1", parent = "a"), issue("2", parent = "b"),
+            issue("21", level = -1, parent = "2"), issue("3", project = "2"),
+        )
+        val alone = picker(*issues, onlyEpic = "b")
+        assertEquals(listOf("Home"), alone.map { it.project.name })
+        assertEquals(listOf("b: 2(21)"), alone.outline())
+        assertEquals(emptyList<PickerProject>(), picker(*issues, onlyEpic = "b", query = "HOME-1"))
+        assertEquals(emptyList<PickerProject>(), picker(*issues, onlyEpic = "gone"))
     }
 
     @Test

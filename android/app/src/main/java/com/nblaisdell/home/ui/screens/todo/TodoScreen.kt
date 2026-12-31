@@ -20,6 +20,7 @@ import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.ui.graphics.vector.ImageVector
+import com.nblaisdell.home.data.local.JiraIssueEntity
 import com.nblaisdell.home.data.local.TodoEntity
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
@@ -47,6 +48,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -63,6 +65,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
@@ -78,13 +81,15 @@ import com.nblaisdell.home.ui.components.HomeScreenScaffold
 import com.nblaisdell.home.ui.components.LoadingState
 import com.nblaisdell.home.ui.components.SyncStatusIndicator
 import com.nblaisdell.home.ui.screens.jira.JiraKeyButton
+import com.nblaisdell.home.ui.screens.jira.addResultText
 import com.nblaisdell.home.ui.theme.HomeTheme
 
 @Composable
 fun TodoScreen(
     onOpenHours: () -> Unit = {},
     onOpenAlarms: () -> Unit = {},
-    onAddFromJira: () -> Unit = {},
+    /** Opens the Jira picker, on one epic when given its id. */
+    onAddFromJira: (epicId: String?) -> Unit = {},
     onOpenReview: (java.time.LocalDate) -> Unit = {},
     viewModel: TodoViewModel = hiltViewModel(),
 ) {
@@ -103,6 +108,13 @@ fun TodoScreen(
             onSelectTab = viewModel::selectTab,
             onOpenAlarms = onOpenAlarms,
             onAddFromJira = onAddFromJira,
+            next = NextStoryActions(
+                onStartAdding = viewModel::startAddingNext,
+                onStopAdding = viewModel::stopAddingNext,
+                onAdd = viewModel::addNext,
+                onSnooze = viewModel::snoozeEpic,
+                onSetWorking = viewModel::setWorkingOnEpic,
+            ),
             plan = PlanActions(
                 onSelectDay = viewModel::selectPlanDay,
                 onPlanOn = viewModel::planOn,
@@ -141,8 +153,9 @@ data class TodoActions(
     val onSelectTab: (TodoTab) -> Unit = {},
     /** Opens the Alarms screen (HOME-30). */
     val onOpenAlarms: () -> Unit = {},
-    /** Opens the Jira picker (HOME-92). */
-    val onAddFromJira: () -> Unit = {},
+    /** Opens the Jira picker (HOME-92), on one epic when given its id. */
+    val onAddFromJira: (epicId: String?) -> Unit = {},
+    val next: NextStoryActions = NextStoryActions(),
     val plan: PlanActions = PlanActions(),
     /** The Week tab (HOME-5). Removing a block and opening a to-do are wired up by [TodoContent]. */
     val week: WeekActions = WeekActions(),
@@ -156,6 +169,17 @@ data class TodoActions(
     /** Saves the shown week as the typical week; the callback gets how many blocks it holds. */
     val onSaveTemplate: ((Int) -> Unit) -> Unit = {},
     val onUndoPlace: (PlaceResult) -> Unit = {},
+)
+
+/** What the next-story card can ask for (HOME-93). */
+data class NextStoryActions(
+    val onStartAdding: (JiraIssueEntity) -> Unit = {},
+    val onStopAdding: () -> Unit = {},
+    /** Saves the to-do; the callback gets false if the issue already had one and nothing was added. */
+    val onAdd: (JiraIssueEntity, TodoDraft, (Boolean) -> Unit) -> Unit = { _, _, _ -> },
+    /** Hides an epic's suggestions until tomorrow, or shows them again when false. */
+    val onSnooze: (epicId: String, Boolean) -> Unit = { _, _ -> },
+    val onSetWorking: (epicId: String, Boolean) -> Unit = { _, _ -> },
 )
 
 @Composable
@@ -225,6 +249,25 @@ fun TodoContent(state: TodoUiState, actions: TodoActions) {
         }
     }
 
+    val nextCard: (@Composable () -> Unit)? = state.nextStory?.let { next ->
+        {
+            NextStoryCard(
+                next,
+                onAdd = { actions.next.onStartAdding(next.issue) },
+                onPickAnother = { actions.onAddFromJira(next.epic.id) },
+                onNotNow = {
+                    actions.next.onSnooze(next.epic.id, true)
+                    offerUndo("Hidden until tomorrow") { actions.next.onSnooze(next.epic.id, false) }
+                },
+                onStop = {
+                    actions.next.onSetWorking(next.epic.id, false)
+                    offerUndo("Stopped working on ${next.epic.title}") { actions.next.onSetWorking(next.epic.id, true) }
+                },
+                modifier = Modifier.padding(HomeTheme.spacing.medium),
+            )
+        }
+    }
+
     HomeScreenScaffold(
         title = "To-Do",
         actions = {
@@ -240,7 +283,7 @@ fun TodoContent(state: TodoUiState, actions: TodoActions) {
                 ) {
                     if (state.canAddFromJira) {
                         SmallFloatingActionButton(
-                            onClick = actions.onAddFromJira,
+                            onClick = { actions.onAddFromJira(null) },
                             containerColor = MaterialTheme.colorScheme.secondaryContainer,
                         ) {
                             Text(
@@ -296,15 +339,19 @@ fun TodoContent(state: TodoUiState, actions: TodoActions) {
                         ),
                         hasTemplate = state.hasTemplate,
                     )
-                state.isEmpty -> EmptyState(
-                    title = "Nothing to do",
-                    message = "To-dos added here show up on your other device too.",
-                    icon = Icons.Outlined.Checklist,
-                    actionLabel = "Add to-do",
-                    onAction = { adding = true },
-                )
+                state.isEmpty -> {
+                    nextCard?.invoke()
+                    EmptyState(
+                        title = "Nothing to do",
+                        message = "To-dos added here show up on your other device too.",
+                        icon = Icons.Outlined.Checklist,
+                        actionLabel = "Add to-do",
+                        onAction = { adding = true },
+                    )
+                }
                 else -> TodoList(
                     state,
+                    nextCard = nextCard,
                     onOpen = { editingId = it.todo.id },
                     onToggleDone = ::toggleDone,
                     onToggleStep = ::toggleStep,
@@ -315,6 +362,15 @@ fun TodoContent(state: TodoUiState, actions: TodoActions) {
     }
 
     if (adding) TodoSheet(onDismiss = { adding = false }, onSave = actions.onAdd, today = state.today)
+    state.addingNext?.let { (issue, draft) ->
+        TodoSheet(
+            onDismiss = actions.next.onStopAdding,
+            onSave = { saved -> actions.next.onAdd(issue, saved) { added -> tell(addResultText(issue.key, added)) } },
+            prefill = draft,
+            jiraIssueId = issue.id,
+            today = state.today,
+        )
+    }
     val editing = editingId?.let(todosById::get)
     if (editing != null) {
         TodoSheet(
@@ -337,12 +393,20 @@ fun TodoContent(state: TodoUiState, actions: TodoActions) {
 @Composable
 private fun TodoList(
     state: TodoUiState,
+    nextCard: (@Composable () -> Unit)?,
     onOpen: (TodoInstance) -> Unit,
     onToggleDone: (TodoInstance) -> Unit,
     onToggleStep: (TodoInstance, String) -> Unit,
     onSwipe: (TodoInstance) -> Unit,
 ) {
-    LazyColumn(Modifier.fillMaxSize()) {
+    val listState = rememberLazyListState()
+    // A new first item appears above what's showing, so at the top of the list, scroll up to it.
+    LaunchedEffect(state.nextStory?.issue?.id) {
+        val atTop = listState.firstVisibleItemIndex <= 1 && listState.firstVisibleItemScrollOffset == 0
+        if (state.nextStory != null && atTop) listState.scrollToItem(0)
+    }
+    LazyColumn(Modifier.fillMaxSize(), state = listState) {
+        if (nextCard != null) item(key = "next-story") { nextCard() }
         state.sections.forEach { section ->
             stickyHeader(key = "header-${section.key}") { SectionHeader(section) }
             items(section.items, key = { "${section.key}-${it.id}" }) { instance ->
