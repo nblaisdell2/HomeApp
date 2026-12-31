@@ -3,11 +3,12 @@ package com.nblaisdell.home.ui.screens.jira
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.nblaisdell.home.data.jira.EpicProgress
 import com.nblaisdell.home.data.jira.PickState
 import com.nblaisdell.home.data.jira.PickerProject
+import com.nblaisdell.home.data.jira.epicProgress
 import com.nblaisdell.home.data.jira.jiraPicker
 import com.nblaisdell.home.data.jira.pickStates
-import com.nblaisdell.home.data.jira.shortenTitle
 import com.nblaisdell.home.data.local.JiraIssueEntity
 import com.nblaisdell.home.data.local.JiraProjectSummary
 import com.nblaisdell.home.data.local.JiraStatusEntity
@@ -38,6 +39,8 @@ data class JiraPickerUiState(
     val status: JiraStatusEntity? = null,
     /** The issue being added, while its Add to-do sheet is open. */
     val adding: AddingIssue? = null,
+    /** Showing just one epic (HOME-93). */
+    val onlyEpic: Boolean = false,
 )
 
 /** An issue picked from the list, and what the Add to-do sheet starts with. */
@@ -46,7 +49,7 @@ data class AddingIssue(val issue: JiraIssueEntity, val draft: TodoDraft)
 /** The "Add from Jira" picker (HOME-92). Reads the synced copy, so it works offline. */
 @HiltViewModel
 class JiraPickerViewModel @Inject constructor(
-    jira: JiraRepository,
+    private val jira: JiraRepository,
     private val todos: TodoRepository,
     private val jiraTodos: JiraTodoRepository,
     private val today: Today,
@@ -55,20 +58,25 @@ class JiraPickerViewModel @Inject constructor(
     private val query = savedState.getStateFlow(KEY_QUERY, "")
     private val adding = MutableStateFlow<AddingIssue?>(null)
 
-    private val source = combine(jira.projects, jira.activeIssues, jira.workingEpics, jira.status) { projects, issues, epics, status ->
-        Source(projects, issues, epics.toSet(), status)
+    /** The one epic to show, from the route until "Show all". */
+    private val onlyEpic = savedState.getStateFlow<String?>(KEY_EPIC, null)
+
+    private val todoRows = combine(todos.todos, todos.occurrences, ::Pair)
+    private val source = combine(jira.projects, jira.activeIssues, jira.epicChoices, jira.status, todoRows) {
+            projects, issues, choices, status, (todos, occurrences) ->
+        Source(projects, issues, epicProgress(issues, choices, todos, occurrences), pickStates(todos, occurrences), status)
     }
-    private val states = combine(todos.todos, todos.occurrences, ::pickStates)
 
     val uiState: StateFlow<JiraPickerUiState> =
-        combine(source, states, query, adding, today.date) { s, states, text, picked, date ->
+        combine(source, query, onlyEpic, adding, today.date) { s, text, epicId, picked, date ->
             JiraPickerUiState(
                 loading = false,
                 today = date,
                 hasActiveProjects = s.projects.any { it.active },
-                projects = jiraPicker(s.projects, s.issues, s.workingEpics, states, text),
+                projects = jiraPicker(s.projects, s.issues, s.epics, s.states, text, epicId),
                 status = s.status,
                 adding = picked,
+                onlyEpic = epicId != null,
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), JiraPickerUiState())
 
@@ -76,11 +84,20 @@ class JiraPickerViewModel @Inject constructor(
         savedState[KEY_QUERY] = text
     }
 
+    fun showAll() {
+        savedState[KEY_EPIC] = null
+    }
+
+    /** Starts or stops working on an epic without adding anything (HOME-93). */
+    fun setWorkingOnEpic(epicId: String, working: Boolean) {
+        viewModelScope.launch { jira.setWorkingOnEpic(epicId, working) }
+    }
+
     /** Opens the Add to-do sheet for [issue], unless it already has a to-do. */
     fun pick(issue: JiraIssueEntity) {
         viewModelScope.launch {
-            if (states.first()[issue.id] ?: PickState.AVAILABLE != PickState.AVAILABLE) return@launch
-            adding.value = AddingIssue(issue, TodoDraft(shortenTitle(issue.title), jiraTodos.defaultType(issue.projectId)))
+            if (source.first().states[issue.id] ?: PickState.AVAILABLE != PickState.AVAILABLE) return@launch
+            adding.value = AddingIssue(issue, jiraTodos.draftFor(issue))
         }
     }
 
@@ -110,11 +127,15 @@ class JiraPickerViewModel @Inject constructor(
     private data class Source(
         val projects: List<JiraProjectSummary>,
         val issues: List<JiraIssueEntity>,
-        val workingEpics: Set<String>,
+        val epics: List<EpicProgress>,
+        val states: Map<String, PickState>,
         val status: JiraStatusEntity?,
     )
 
     private companion object {
         const val KEY_QUERY = "query"
+
+        /** The argument of JiraPickerRoute. */
+        const val KEY_EPIC = "epicId"
     }
 }

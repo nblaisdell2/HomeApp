@@ -231,6 +231,27 @@ class MigrationTest {
         db.close()
     }
 
+    @Test
+    fun migrate8To9_addsSuggestionTimingAndKeepsChoices() {
+        helper.createDatabase(DB, 8).use { db ->
+            db.execSQL(
+                "INSERT INTO jira_choices (id, kind, jira_id, modified_at, deleted, pending_sync) VALUES ('c', 'EPIC', '12629', 5, 0, 1)",
+            )
+        }
+
+        val db = helper.runMigrationsAndValidate(DB, 9, true, MIGRATION_8_9)
+
+        db.query("SELECT jira_id, pending_sync, last_added_at, snoozed_until FROM jira_choices WHERE id = 'c'").use { c ->
+            c.moveToFirst()
+            assertEquals("12629", c.getString(0))
+            assertEquals(1, c.getInt(1)) // pending edit is kept
+            assertTrue(c.isNull(2))
+            assertTrue(c.isNull(3))
+        }
+        db.execSQL("UPDATE jira_choices SET last_added_at = 9, snoozed_until = '2026-12-31'")
+        db.close()
+    }
+
     private companion object {
         const val DB = "migration-test.db"
     }

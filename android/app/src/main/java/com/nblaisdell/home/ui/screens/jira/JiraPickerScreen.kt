@@ -37,6 +37,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -70,6 +72,8 @@ fun JiraPickerScreen(onBack: () -> Unit, viewModel: JiraPickerViewModel = hiltVi
             onStopAdding = viewModel::stopAdding,
             onAdd = viewModel::add,
             onReopen = viewModel::reopen,
+            onShowAll = viewModel::showAll,
+            onSetWorking = viewModel::setWorkingOnEpic,
         ),
     )
 }
@@ -83,6 +87,9 @@ data class JiraPickerActions(
     /** Saves the to-do; the callback gets false if the issue already had one and nothing was added. */
     val onAdd: (JiraIssueEntity, TodoDraft, (Boolean) -> Unit) -> Unit = { _, _, _ -> },
     val onReopen: (JiraIssueEntity, () -> Unit) -> Unit = { _, _ -> },
+    /** Leaves the single-epic view (HOME-93). */
+    val onShowAll: () -> Unit = {},
+    val onSetWorking: (epicId: String, Boolean) -> Unit = { _, _ -> },
 )
 
 /**
@@ -107,6 +114,11 @@ fun JiraPickerContent(state: JiraPickerUiState, actions: JiraPickerActions) {
     fun search(text: String) {
         query = text
         actions.onSearch(text)
+    }
+
+    fun setWorking(epic: JiraIssueEntity, working: Boolean) {
+        actions.onSetWorking(epic.id, working)
+        tell(if (working) "Working on ${epic.title}" else "Stopped working on ${epic.title}. Its to-dos stay.")
     }
 
     HomeScreenScaffold(
@@ -139,7 +151,20 @@ fun JiraPickerContent(state: JiraPickerUiState, actions: JiraPickerActions) {
                         .fillMaxWidth()
                         .padding(horizontal = HomeTheme.spacing.medium, vertical = HomeTheme.spacing.small),
                 )
-                if (state.projects.isEmpty()) {
+                if (state.onlyEpic) {
+                    Row(Modifier.padding(horizontal = HomeTheme.spacing.medium), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "Showing one epic",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = actions.onShowAll) { Text("Show all") }
+                    }
+                }
+                if (state.projects.isEmpty() && query.isBlank()) {
+                    EmptyState(title = "Nothing left to add", message = "This epic has no open issues.", icon = Icons.Outlined.Checklist)
+                } else if (state.projects.isEmpty()) {
                     EmptyState(title = "No matches", message = "No open issue has that key or title.", icon = Icons.Outlined.SearchOff)
                 } else {
                     LazyColumn(Modifier.fillMaxSize()) {
@@ -148,6 +173,7 @@ fun JiraPickerContent(state: JiraPickerUiState, actions: JiraPickerActions) {
                                 project,
                                 state.status,
                                 openIds = openIds,
+                                onSetWorking = ::setWorking,
                                 onToggle = { id -> openIds = if (id in openIds) openIds - id else openIds + id },
                                 onClick = { row ->
                                     when (row.state) {
@@ -196,6 +222,7 @@ private fun LazyListScope.pickerProject(
     project: PickerProject,
     status: JiraStatusEntity?,
     openIds: List<String>,
+    onSetWorking: (JiraIssueEntity, Boolean) -> Unit,
     onToggle: (String) -> Unit,
     onClick: (PickerIssue) -> Unit,
 ) {
@@ -211,7 +238,7 @@ private fun LazyListScope.pickerProject(
         }
     }
     project.epics.forEach { epic ->
-        item(key = "epic-${project.project.id}-${epic.epic?.id}") { EpicHeader(epic) }
+        item(key = "epic-${project.project.id}-${epic.epic?.id}") { EpicHeader(epic, onSetWorking) }
         epic.issues.forEach { row ->
             val open = row.expanded || row.issue.id in openIds
             item(key = row.issue.id) {
@@ -249,7 +276,7 @@ private fun ProjectHeader(name: String) {
 }
 
 @Composable
-private fun EpicHeader(epic: PickerEpic) {
+private fun EpicHeader(epic: PickerEpic, onSetWorking: (JiraIssueEntity, Boolean) -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -260,12 +287,22 @@ private fun EpicHeader(epic: PickerEpic) {
         Text(
             epic.epic?.title ?: "No epic",
             style = MaterialTheme.typography.labelLarge,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
+        val issue = epic.epic ?: return@Row
         if (epic.working) {
             Text("Working on", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.tertiary)
+            TextButton(
+                onClick = { onSetWorking(issue, false) },
+                modifier = Modifier.semantics { contentDescription = "Stop working on ${issue.title}" },
+            ) { Text("Stop") }
+        } else if (epic.canStart) {
+            TextButton(
+                onClick = { onSetWorking(issue, true) },
+                modifier = Modifier.semantics { contentDescription = "Work on ${issue.title}" },
+            ) { Text("Work on this epic") }
         }
     }
 }

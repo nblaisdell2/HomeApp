@@ -1,9 +1,11 @@
 package com.nblaisdell.home.data.repository
 
 import com.nblaisdell.home.data.jira.JiraChoiceKind
+import com.nblaisdell.home.data.jira.shortenTitle
 import com.nblaisdell.home.data.local.JiraChoiceDao
 import com.nblaisdell.home.data.local.JiraChoiceEntity
 import com.nblaisdell.home.data.local.JiraDao
+import com.nblaisdell.home.data.local.JiraIssueEntity
 import com.nblaisdell.home.data.local.PlannedBlockDao
 import com.nblaisdell.home.data.local.TodoDao
 import com.nblaisdell.home.data.local.TodoEntity
@@ -34,6 +36,9 @@ class JiraTodoRepository @Inject constructor(
 ) {
     /** The type of the Jira to-do last added or edited in this project, on either device. */
     suspend fun defaultType(projectId: String): TodoType = jiraDao.lastTodoType(projectId) ?: TodoType.NEED
+
+    /** What the Add to-do sheet starts with for [issue]. */
+    suspend fun draftFor(issue: JiraIssueEntity) = TodoDraft(shortenTitle(issue.title), defaultType(issue.projectId))
 
     /**
      * Adds [issueId] as a to-do and marks its epic as one I'm working on. False if it already has
@@ -75,7 +80,7 @@ class JiraTodoRepository @Inject constructor(
             }
             epicOf(issueId)?.let { epicId ->
                 val current = choiceDao.getById(JiraChoiceEntity.idFor(JiraChoiceKind.EPIC, epicId))
-                nextChoice(current, JiraChoiceKind.EPIC, epicId, chosen = true)?.let { choiceDao.upsert(it) }
+                choiceDao.upsert(epicAddedTo(current, epicId, today.millis()))
             }
             true
         }

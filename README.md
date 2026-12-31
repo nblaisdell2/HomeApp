@@ -181,6 +181,11 @@ To-do → **Jira** (shown once a project is on) lists the open issues to add as 
 is closed in Jira, the next refresh completes its to-do; reopen it and it stays open. Completing a
 to-do doesn't change Jira.
 
+Adding an issue, or **Work on this epic** in the picker, marks its epic as one you're working on. A
+card on the To-do list then suggests the epic's next story each time you finish something from it, or
+when none of it is on your list. **Not now** hides it until tomorrow on both devices. An epic with
+nothing left stops showing until Jira has new stories for it.
+
 ## Changing the API
 
 1. Edit the route or schema in `api/src`, then run `npm test`.

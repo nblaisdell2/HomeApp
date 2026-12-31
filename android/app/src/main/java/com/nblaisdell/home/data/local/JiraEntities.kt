@@ -12,6 +12,7 @@ import com.nblaisdell.home.data.jira.JiraProblem
 import com.nblaisdell.home.data.jira.JiraStatusCategory
 import com.nblaisdell.home.data.todo.TodoType
 import kotlinx.coroutines.flow.Flow
+import java.time.LocalDate
 import java.util.UUID
 
 /*
@@ -65,6 +66,10 @@ data class JiraChoiceEntity(
     val deleted: Boolean = false,
     @ColumnInfo(name = "server_version") val serverVersion: Long? = null,
     @ColumnInfo(name = "pending_sync") val pendingSync: Boolean = false,
+    /** Epics only: when one of its issues was last added as a to-do (HOME-93). */
+    @ColumnInfo(name = "last_added_at") val lastAddedAt: Long? = null,
+    /** Epics only: nothing is suggested from it before this day ("Not now"). */
+    @ColumnInfo(name = "snoozed_until") val snoozedUntil: LocalDate? = null,
 ) {
     companion object {
         /** Name-based like [TodoIds]; pinned by JiraSyncTest. Changing it orphans existing rows. */
@@ -152,9 +157,9 @@ interface JiraDao {
     @Query("SELECT * FROM jira_issues WHERE id = :id")
     suspend fun getIssue(id: String): JiraIssueEntity?
 
-    /** Ids of the epics I'm working on. */
-    @Query("SELECT jira_id FROM jira_choices WHERE kind = 'EPIC' AND deleted = 0")
-    fun observeWorkingEpics(): Flow<List<String>>
+    /** The epics I chose to work on, including any with nothing left to do (HOME-93). */
+    @Query("SELECT * FROM jira_choices WHERE kind = 'EPIC' AND deleted = 0")
+    fun observeEpicChoices(): Flow<List<JiraChoiceEntity>>
 
     /** The type of the project's Jira to-do that was added or edited last, deleted ones included. */
     @Query(

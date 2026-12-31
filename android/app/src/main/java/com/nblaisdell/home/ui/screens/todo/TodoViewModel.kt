@@ -3,12 +3,16 @@ package com.nblaisdell.home.ui.screens.todo
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.nblaisdell.home.data.jira.NextStory
+import com.nblaisdell.home.data.jira.epicProgress
+import com.nblaisdell.home.data.jira.nextStory
 import com.nblaisdell.home.data.local.JiraIssueEntity
 import com.nblaisdell.home.data.local.PlannedBlockEntity
 import com.nblaisdell.home.data.local.TimeBudgetEntity
 import com.nblaisdell.home.data.local.TodoEntity
 import com.nblaisdell.home.data.local.TodoOccurrenceEntity
 import com.nblaisdell.home.data.repository.JiraRepository
+import com.nblaisdell.home.data.repository.JiraTodoRepository
 import com.nblaisdell.home.data.repository.PlaceResult
 import com.nblaisdell.home.data.repository.PlanRepository
 import com.nblaisdell.home.data.repository.TimeBudgetRepository
@@ -25,9 +29,11 @@ import com.nblaisdell.home.data.todo.TodoInstance
 import com.nblaisdell.home.data.todo.WeekGrid
 import com.nblaisdell.home.data.todo.startOfWeek
 import com.nblaisdell.home.data.todo.weekGrid
+import com.nblaisdell.home.ui.screens.jira.AddingIssue
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -63,6 +69,10 @@ data class TodoUiState(
     val jiraIssues: Map<String, JiraIssueEntity> = emptyMap(),
     /** Whether any Jira project is active, so there is something to add from. */
     val canAddFromJira: Boolean = false,
+    /** The next story of an epic I'm working on, when one is due (HOME-93). */
+    val nextStory: NextStory? = null,
+    /** The suggested issue being added, while its Add to-do sheet is open. */
+    val addingNext: AddingIssue? = null,
 ) {
     val isEmpty: Boolean get() = sections.isEmpty()
 }
@@ -78,7 +88,8 @@ class TodoViewModel @Inject constructor(
     private val planRepository: PlanRepository,
     private val today: Today,
     private val savedState: SavedStateHandle,
-    jiraRepository: JiraRepository,
+    private val jiraRepository: JiraRepository,
+    private val jiraTodos: JiraTodoRepository,
     tracker: SyncStatusTracker,
     appLinks: AppLinks,
 ) : ViewModel() {
@@ -121,6 +132,14 @@ class TodoViewModel @Inject constructor(
         issues.associateBy { it.id } to projects.any { it.active }
     }
 
+    private val next = combine(
+        jiraRepository.activeIssues, jiraRepository.epicChoices, repository.todos, repository.occurrences, today.date,
+    ) { issues, choices, todos, occurrences, date ->
+        nextStory(epicProgress(issues, choices, todos, occurrences), issues, date)
+    }
+
+    private val addingNext = MutableStateFlow<AddingIssue?>(null)
+
     private val withoutJira: Flow<TodoUiState> =
         combine(data, tab, planDay, weekBlocks, planRepository.template) { d, tabName, dayText, (monday, blocks), template ->
             val day = when (dayText) {
@@ -150,8 +169,8 @@ class TodoViewModel @Inject constructor(
         }
 
     val uiState: StateFlow<TodoUiState> =
-        combine(withoutJira, jira) { state, (issues, canAdd) ->
-            state.copy(jiraIssues = issues, canAddFromJira = canAdd)
+        combine(withoutJira, jira, next, addingNext) { state, (issues, canAdd), next, adding ->
+            state.copy(jiraIssues = issues, canAddFromJira = canAdd, nextStory = next, addingNext = adding)
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TodoUiState())
 
     fun selectTab(tab: TodoTab) {
@@ -223,6 +242,30 @@ class TodoViewModel @Inject constructor(
     fun add(draft: TodoDraft) {
         if (draft.title.isBlank()) return
         viewModelScope.launch { repository.add(draft) }
+    }
+
+    /** Opens the Add to-do sheet for a suggested [issue] (HOME-93). */
+    fun startAddingNext(issue: JiraIssueEntity) {
+        viewModelScope.launch { addingNext.value = AddingIssue(issue, jiraTodos.draftFor(issue)) }
+    }
+
+    fun stopAddingNext() {
+        addingNext.value = null
+    }
+
+    /** Saves a suggested issue as a to-do; [onResult] gets false if it already had one and nothing was added. */
+    fun addNext(issue: JiraIssueEntity, draft: TodoDraft, onResult: (Boolean) -> Unit) {
+        if (draft.title.isBlank()) return
+        viewModelScope.launch { onResult(jiraTodos.add(issue.id, draft)) }
+    }
+
+    /** "Not now": no suggestion from this epic until tomorrow. False takes it back. */
+    fun snoozeEpic(epicId: String, snooze: Boolean) {
+        viewModelScope.launch { jiraRepository.snoozeEpic(epicId, if (snooze) today.now().plusDays(1) else null) }
+    }
+
+    fun setWorkingOnEpic(epicId: String, working: Boolean) {
+        viewModelScope.launch { jiraRepository.setWorkingOnEpic(epicId, working) }
     }
 
     fun update(id: String, draft: TodoDraft) {

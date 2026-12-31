@@ -59,7 +59,7 @@ class JiraTodoRepositoryTest {
             ),
         )
 
-    private suspend fun workingEpics() = db.jiraDao().observeWorkingEpics().first()
+    private suspend fun workingEpics() = db.jiraDao().observeEpicChoices().first().map { it.jiraId }
 
     @Test
     fun addingSavesALinkedTodoAndMarksItsEpic() = runBlocking {
@@ -79,6 +79,22 @@ class JiraTodoRepositoryTest {
         assertEquals(emptyList<String>(), workingEpics())
         repository.add("100", TodoDraft("Subtask", TodoType.NEED))
         assertEquals(listOf("1"), workingEpics())
+    }
+
+    @Test
+    fun addingRecordsWhenOnTheEpic_andEndsItsSnooze() = runBlocking {
+        val id = JiraChoiceEntity.idFor(JiraChoiceKind.EPIC, "1")
+        db.jiraChoiceDao().upsert(
+            JiraChoiceEntity(id, JiraChoiceKind.EPIC, "1", modifiedAt = 1, lastAddedAt = 1, snoozedUntil = LocalDate.of(2026, 12, 31)),
+        )
+        repository.add("100", TodoDraft("Subtask", TodoType.NEED))
+        val epic = db.jiraDao().observeEpicChoices().first().single()
+        assertTrue(epic.lastAddedAt!! > 1 && epic.modifiedAt > 1 && epic.pendingSync)
+        assertNull(epic.snoozedUntil)
+
+        // Turned down because it already has a to-do: nothing was added, so nothing is recorded.
+        repository.add("100", TodoDraft("Again", TodoType.NEED))
+        assertEquals(epic, db.jiraDao().observeEpicChoices().first().single())
     }
 
     @Test
